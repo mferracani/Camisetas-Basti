@@ -914,6 +914,35 @@ private struct GloryParticle: View {
     }
 }
 
+/// A replay borrows the existing playhead. The score, minute and tournament
+/// stay at the return point while the pitch and commentary revisit the play.
+struct MatchPlaybackControls {
+    private(set) var isPaused = false
+    private(set) var replayEnd: TimeInterval?
+    private var pausedBeforeReplay = false
+
+    mutating func togglePause() { isPaused.toggle() }
+
+    func canReplay(at time: TimeInterval, in phase: Range<TimeInterval>) -> Bool {
+        replayEnd == nil && phase.contains(time) && time - phase.lowerBound >= 1
+    }
+
+    mutating func beginReplay(at time: TimeInterval, in phase: Range<TimeInterval>) -> TimeInterval? {
+        guard canReplay(at: time, in: phase) else { return nil }
+        replayEnd = time
+        pausedBeforeReplay = isPaused
+        isPaused = false
+        return max(phase.lowerBound, time - 6)
+    }
+
+    mutating func endReplay() -> TimeInterval? {
+        guard let replayEnd else { return nil }
+        self.replayEnd = nil
+        isPaused = pausedBeforeReplay
+        return replayEnd
+    }
+}
+
 struct MatchSimulationModal: View {
     let home: Team
     let away: Team
@@ -932,14 +961,27 @@ struct MatchSimulationModal: View {
         return systemReduceMotion
     }
     @StateObject private var playback = MatchPlaybackClock()
+    @StateObject private var soundscape = MatchSoundscape()
+    @State private var soundEnabled = true
+    @State private var supportedSide: MatchSide?
+    @State private var penaltySoundStep = 0
+    @State private var controls = MatchPlaybackControls()
+    @State private var started = false
     @State private var stage: MatchSimulationStage = .match
     @State private var simulation: MatchSimulation
     @State private var motionTimeline: MatchMotionTimeline
     @State private var penaltyShootout: PenaltyShootout?
     @State private var duration: TimeInterval
 
-    private var elapsed: Double { min(duration, playback.elapsed) }
-    private var penaltyElapsed: Double { min(penaltyDuration, max(0, playback.elapsed - duration)) }
+    private var officialTime: Double { controls.replayEnd ?? playback.elapsed }
+    private var officialProgress: Double { min(1, officialTime / duration) }
+    private var presentationTime: Double { min(officialTime, playback.elapsed) }
+    private var elapsed: Double { min(duration, presentationTime) }
+    private var penaltyElapsed: Double { min(penaltyDuration, max(0, presentationTime - duration)) }
+    private var officialPenaltyElapsed: Double { min(penaltyDuration, max(0, officialTime - duration)) }
+    private var phaseRange: Range<TimeInterval> {
+        stage == .penalties ? duration..<(duration + penaltyDuration) : 0..<duration
+    }
 
     private var result: MatchSimulationResult { simulation.result }
     private var beats: [MatchBeat] { simulation.beats }
@@ -999,15 +1041,17 @@ struct MatchSimulationModal: View {
                             PenaltyShootoutView(
                                 home: home, away: away, homeFlag: homeFlag, awayFlag: awayFlag,
                                 shootout: penaltyShootout, elapsed: penaltyElapsed,
+                                visibleShotCount: visiblePenaltyShotCount,
                                 duration: penaltyDuration, reduceMotion: reduceMotion
                             )
                         } else {
                             MatchPitchView(
                                 home: home, away: away,
                                 frame: MatchPresentation.frame(beats: beats, progress: progress,
-                                    reducedMotion: reduceMotion, motion: motionTimeline, duration: duration),
+                                    reducedMotion: reduceMotion, motion: motionTimeline, duration: duration, broadcast: true),
                                 beats: beats, progress: progress, elapsed: elapsed,
-                                duration: duration, reduceMotion: reduceMotion
+                                duration: duration, reduceMotion: reduceMotion,
+                                supportedSide: supportedSide
                             )
                         }
                     }
@@ -1015,8 +1059,12 @@ struct MatchSimulationModal: View {
                     .aspectRatio(1.72, contentMode: .fit)
                     .padding(.horizontal, 18)
 
-                    bottomEvent
-                        .frame(maxWidth: 980)
+                    HStack(spacing: 10) {
+                        bottomEvent
+                        if !isFinished { playbackButtons }
+                    }
+                    .frame(maxWidth: 980)
+                    .padding(.horizontal, 18)
                 }
                 .padding(.top, 24)
                 .padding(.bottom, 22)
@@ -1030,8 +1078,13 @@ struct MatchSimulationModal: View {
         .statusBarHidden(true)
         .onChange(of: scenePhase) { phase in updatePlayback(active: phase == .active) }
         .onChange(of: reduceMotion) { reduced in updatePlayback(lowMotion: reduced) }
-        .onDisappear { playback.stop() }
+        .onDisappear {
+            playback.stop()
+            soundscape.setPlaying(false)
+        }
         .onAppear {
+            guard !started else { updatePlayback(); return }
+            started = true
             // Keep the established duration range, but do not randomly speed up
             // identical choreography. Use its calm, fully readable upper end.
             duration = reduceMotion ? 100 : MatchMotionTimeline.playbackDuration
@@ -1081,12 +1134,24 @@ struct MatchSimulationModal: View {
             updatePlayback()
         }
         .onChange(of: playback.elapsed) { time in
+            if let end = controls.replayEnd {
+                if time >= end { returnToMatch() }
+                return
+            }
+            if stage == .match {
+                soundscape.advance(to: presentationTime, duration: duration, beats: beats, supportedSide: supportedSide)
+            } else if stage == .penalties {
+                playPenaltyCue()
+            }
             let next: MatchSimulationStage = time < duration ? .match
                 : (shouldShowPenaltyShootout && time < duration + penaltyDuration ? .penalties : .finished)
             guard stage != next else { return }
             if reduceMotion { stage = next }
             else { withAnimation(.easeOut(duration: 0.3)) { stage = next } }
-            if next == .finished { playback.pause() }
+            if next == .finished {
+                playback.pause()
+                soundscape.setPlaying(false)
+            }
         }
     }
 
@@ -1094,12 +1159,43 @@ struct MatchSimulationModal: View {
         stage == .finished
     }
 
-    private func updatePlayback(active: Bool? = nil, lowMotion: Bool? = nil) {
+    private func shouldPlay(active: Bool? = nil) -> Bool {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--match-preview-still") { playback.pause(); return }
+        if ProcessInfo.processInfo.arguments.contains("--match-preview-still") { return false }
         #endif
-        if stage == .finished || !(active ?? (scenePhase == .active)) { playback.pause() }
-        else { playback.start(reducedMotion: lowMotion ?? reduceMotion) }
+        return !isFinished && !controls.isPaused && (active ?? (scenePhase == .active))
+    }
+
+    private func updatePlayback(active: Bool? = nil, lowMotion: Bool? = nil) {
+        let playing = shouldPlay(active: active)
+        soundscape.setPlaying(playing && soundEnabled)
+        if playing { playback.start(reducedMotion: lowMotion ?? reduceMotion) }
+        else { playback.pause() }
+    }
+
+    // Consume each kick and impact once, including while muted. Toggling the
+    // speaker or returning from a replay must never repeat a previous goal.
+    private func playPenaltyCue() {
+        guard let shot = currentPenaltyShot, currentPenaltyLocalProgress >= PenaltyScene.strike else { return }
+        let impact = currentPenaltyLocalProgress >= MatchPresentation.shotImpactProgress
+        let step = currentPenaltyIndex * 2 + (impact ? 2 : 1)
+        guard step > penaltySoundStep else { return }
+        penaltySoundStep = step
+        guard soundEnabled, shouldPlay() else { return }
+        soundscape.play(impact ? (shot.outcome == .goal ? .goal : .save) : .kick)
+    }
+
+    private func toggleSupport(_ side: MatchSide) {
+        supportedSide = supportedSide == side ? nil : side
+        if supportedSide != nil && soundEnabled && shouldPlay() {
+            soundscape.play(.cheer)
+        }
+    }
+
+    private func returnToMatch() {
+        guard let time = controls.endReplay() else { return }
+        playback.seek(to: time)
+        updatePlayback()
     }
 
     private var shouldShowPenaltyShootout: Bool {
@@ -1138,8 +1234,9 @@ struct MatchSimulationModal: View {
     private var visiblePenaltyShotCount: Int {
         guard let penaltyShootout else { return 0 }
         if stage == .finished { return penaltyShootout.shots.count }
-        let completed = Int(penaltyElapsed / penaltyShotDuration)
-        let includeCurrent = currentPenaltyLocalProgress >= MatchPresentation.shotImpactProgress ? 1 : 0
+        let completed = Int(officialPenaltyElapsed / penaltyShotDuration)
+        let local = (officialPenaltyElapsed - Double(completed) * penaltyShotDuration) / penaltyShotDuration
+        let includeCurrent = local >= MatchPresentation.shotImpactProgress ? 1 : 0
         return min(penaltyShootout.shots.count, completed + includeCurrent)
     }
 
@@ -1157,7 +1254,7 @@ struct MatchSimulationModal: View {
     }
 
     private var matchMinute: Int {
-        min(90, Int(progress * 90))
+        min(90, Int(officialProgress * 90))
     }
 
     private var liveHomeGoals: Int {
@@ -1171,8 +1268,8 @@ struct MatchSimulationModal: View {
     private var currentEvent: String {
         if stage == .penalties, let shot = currentPenaltyShot {
             let teamName = team(for: shot.side).short.uppercased()
-            if currentPenaltyLocalProgress < 0.25 { return "\(teamName) TOMA CARRERA" }
-            if currentPenaltyLocalProgress < 0.52 { return "PATEA \(teamName)" }
+            if currentPenaltyLocalProgress < PenaltyScene.strike - 0.08 { return "\(teamName) TOMA CARRERA" }
+            if currentPenaltyLocalProgress < PenaltyScene.strike + 0.045 { return "PATEA \(teamName)" }
             if currentPenaltyLocalProgress < MatchPresentation.shotImpactProgress { return "VIAJA LA PELOTA" }
             return shot.outcome == .goal ? "GOOOL DE \(teamName)" : "ATAJÓ EL ARQUERO"
         }
@@ -1202,7 +1299,7 @@ struct MatchSimulationModal: View {
                   shooter.side == side,
                   outcome == .goal else { return false }
             let goalCrossing = beat.startProgress + (beat.endProgress - beat.startProgress) * MatchPresentation.shotImpactProgress
-            return progress >= goalCrossing
+            return officialProgress >= goalCrossing
         }.count
     }
 
@@ -1257,7 +1354,7 @@ struct MatchSimulationModal: View {
                 : "TIRO LIBRE PARA \(teamName) · SE ARMA LA BARRERA"
         case let .shot(shooter, outcome):
             let teamName = team(for: shooter.side).short.uppercased()
-            if local < 0.34 {
+            if local < max(0.34, MatchPresentation.releaseTime(beat, duration: duration) ?? 0.26) {
                 if let kind = beat.setPiece {
                     return "\(kind == .penalty ? "PENAL" : "TIRO LIBRE") · TOMA CARRERA \(teamName)"
                 }
@@ -1285,20 +1382,16 @@ struct MatchSimulationModal: View {
     private var scoreboard: some View {
         VStack(spacing: 0) {
           HStack(spacing: 16) {
-            scoreTeam(
-                team: home,
-                flag: homeFlag,
-                score: displayHomeGoals,
-                penaltyScore: homePenaltyDisplay,
-                reverse: false
-            )
+            scoreTeam(.home, score: displayHomeGoals, penaltyScore: homePenaltyDisplay)
             VStack(spacing: 5) {
                 HStack(spacing: 5) {
-                    Circle().fill(Color(hex: "#7DDB8B")).frame(width: 5, height: 5)
-                    Text(stage == .finished ? "FINAL" : "EN JUEGO")
-                        .font(.system(size: 9, weight: .heavy, design: .rounded))
-                        .tracking(1.2).foregroundColor(.white.opacity(0.65))
+                    Circle().fill(Color(hex: controls.replayEnd != nil || controls.isPaused ? "#FFC93C" : "#7DDB8B"))
+                        .frame(width: 6, height: 6)
+                    Text(playbackStatus)
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .tracking(0.8).foregroundColor(.white)
                 }
+                .frame(minWidth: 94)
                 Text(scoreboardTitle)
                     .font(.system(size: 25, weight: .black, design: .rounded))
                     .monospacedDigit()
@@ -1307,20 +1400,17 @@ struct MatchSimulationModal: View {
                     .font(.custom("Nunito-Black", size: 10))
                     .foregroundColor(.white.opacity(0.52))
             }
-            scoreTeam(
-                team: away,
-                flag: awayFlag,
-                score: displayAwayGoals,
-                penaltyScore: awayPenaltyDisplay,
-                reverse: true
-            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(home.short) \(displayHomeGoals), \(away.short) \(displayAwayGoals)")
+            .accessibilityIdentifier("match.scoreboard")
+            scoreTeam(.away, score: displayAwayGoals, penaltyScore: awayPenaltyDisplay)
           }
         .padding(.horizontal, 22)
         .padding(.vertical, 14)
           GeometryReader { geometry in
               Rectangle().fill(.white.opacity(0.08))
               Rectangle().fill(Color(hex: "#7DDB8B"))
-                  .frame(width: geometry.size.width * progress)
+                  .frame(width: geometry.size.width * officialProgress)
           }.frame(height: 3)
         }
         .background(Color(hex: "#10242E").opacity(0.95))
@@ -1329,9 +1419,6 @@ struct MatchSimulationModal: View {
             RoundedRectangle(cornerRadius: 24)
                 .stroke(Color.white.opacity(0.15), lineWidth: 1)
         )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(home.short) \(displayHomeGoals), \(away.short) \(displayAwayGoals)")
-        .accessibilityIdentifier("match.scoreboard")
     }
 
     private var displayHomeGoals: Int {
@@ -1352,7 +1439,8 @@ struct MatchSimulationModal: View {
 
     private var scoreboardTitle: String {
         if stage == .penalties, let penaltyShootout {
-            return "PEN \(min(currentPenaltyIndex + 1, penaltyShootout.shots.count))/\(penaltyShootout.shots.count)"
+            let shot = Int(officialPenaltyElapsed / penaltyShotDuration) + 1
+            return "PEN \(min(shot, penaltyShootout.shots.count))/\(penaltyShootout.shots.count)"
         }
         if showPenaltyScene { return "PENALES" }
         return "\(matchMinute)'"
@@ -1362,25 +1450,14 @@ struct MatchSimulationModal: View {
         showPenaltyScene ? "DEFINICIÓN" : "PARTIDO"
     }
 
-    private func scoreTeam(team: Team?, flag: String?, score: Int, penaltyScore: Int?, reverse: Bool) -> some View {
+    private func scoreTeam(_ side: MatchSide, score: Int, penaltyScore: Int?) -> some View {
         HStack(spacing: 12) {
-            if reverse {
+            if side == .away {
                 scoreNumber(score, side: .away)
+            } else {
+                supportButton(.home)
                 Spacer(minLength: 0)
             }
-            if let flag {
-                Text(flag).font(.system(size: 40))
-            } else if let team {
-                CrestView(crest: team.crest, size: 46)
-            }
-            if let team {
-                Text(team.short.uppercased())
-                    .font(.system(size: 22, weight: .black, design: .rounded))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.62)
-            }
-            if !reverse { Spacer(minLength: 0) }
             if let penaltyScore {
                 Text("P \(penaltyScore)")
                     .font(.custom("Nunito-Black", size: 15))
@@ -1389,10 +1466,59 @@ struct MatchSimulationModal: View {
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(Color.white.opacity(0.12)))
+                    .accessibilityLabel("\(team(for: side).name), \(penaltyScore) en penales")
             }
-            if !reverse { scoreNumber(score, side: .home) }
+            if side == .home {
+                scoreNumber(score, side: .home)
+            } else {
+                Spacer(minLength: 0)
+                supportButton(.away)
+            }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func supportButton(_ side: MatchSide) -> some View {
+        let team = team(for: side)
+        let flag = side == .home ? homeFlag : awayFlag
+        let chosen = supportedSide == side
+        let accent = Color(hex: "#FFC93C")
+        let shape = RoundedRectangle(cornerRadius: 16)
+        return Button {
+            toggleSupport(side)
+        } label: {
+            HStack(spacing: 10) {
+                if let flag {
+                    Text(flag).font(.system(size: 38))
+                } else {
+                    CrestView(crest: team.crest, size: 44)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(team.short.uppercased())
+                        .font(.system(size: 22, weight: .black, design: .rounded))
+                    Text(chosen ? "MI EQUIPO" : "ALENTAR")
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .foregroundColor(chosen ? accent : .white.opacity(0.84))
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.68)
+                Spacer(minLength: 0)
+                Image(systemName: chosen ? "heart.fill" : "heart")
+                    .font(.system(size: 25, weight: .bold))
+                    .foregroundColor(chosen ? accent : .white)
+            }
+            .padding(.horizontal, 14)
+            .frame(maxWidth: 196, minHeight: 60)
+            .foregroundColor(.white)
+            .background(chosen ? accent.opacity(0.13) : Color(hex: "#20404D"), in: shape)
+            .overlay(shape.strokeBorder(chosen ? accent : .white.opacity(0.18), lineWidth: chosen ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isFinished)
+        .accessibilityLabel(chosen ? "Dejar de alentar a \(team.name)" : "Alentar a \(team.name)")
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityIdentifier(side == .home ? "match.support.home" : "match.support.away")
     }
 
     private func scoreNumber(_ score: Int, side: MatchSide) -> some View {
@@ -1404,20 +1530,92 @@ struct MatchSimulationModal: View {
             .padding(.vertical, 3)
             .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06)))
             .scaleEffect(reduceMotion ? 1 : 1 + (age.map { 0.16 * exp(-$0 * 4) * sin($0 * 16) } ?? 0))
+            .accessibilityHidden(true)
     }
 
     private func goalAge(for side: MatchSide) -> Double? {
         guard stage == .match, let beat = beats.last(where: {
             $0.action.shotOutcome == .goal && $0.action.primaryPlayer?.side == side &&
-            progress >= $0.startProgress + ($0.endProgress - $0.startProgress) * MatchPresentation.shotImpactProgress
+            officialProgress >= $0.startProgress + ($0.endProgress - $0.startProgress) * MatchPresentation.shotImpactProgress
         }) else { return nil }
         let impact = beat.startProgress + (beat.endProgress - beat.startProgress) * MatchPresentation.shotImpactProgress
-        let age = (progress - impact) * duration
+        let age = (officialProgress - impact) * duration
         return age < 2.4 ? age : nil
     }
 
     private var winnerFlag: String? {
         result.winner.id == home.id ? homeFlag : awayFlag
+    }
+
+    private var playbackStatus: String {
+        if isFinished { return "FINAL" }
+        if controls.replayEnd != nil { return "REPETICIÓN" }
+        return controls.isPaused ? "EN PAUSA" : "EN JUEGO"
+    }
+
+    private var accessibleEvent: String {
+        let state = controls.replayEnd == nil ? "" : "Repetición. "
+        let pause = controls.isPaused ? "En pausa. " : ""
+        return "Minuto \(matchMinute). \(home.short) \(displayHomeGoals), \(away.short) \(displayAwayGoals). \(state)\(pause)\(currentEvent)"
+    }
+
+    private var playbackButtons: some View {
+        let paused = controls.isPaused
+        let replaying = controls.replayEnd != nil
+        let available = replaying || controls.canReplay(at: playback.elapsed, in: phaseRange)
+        return HStack(spacing: 10) {
+            Button {
+                soundEnabled.toggle()
+                soundscape.setPlaying(soundEnabled && shouldPlay())
+            } label: {
+                playbackLabel(soundEnabled ? "SONIDO" : "SILENCIO",
+                              icon: soundEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill", highlighted: false)
+            }
+            .accessibilityLabel(soundEnabled ? "Silenciar el estadio" : "Activar el sonido del estadio")
+            .accessibilityValue(soundEnabled ? "Activado" : "Silenciado")
+            .accessibilityIdentifier("match.audio")
+
+            Button {
+                if controls.replayEnd != nil {
+                    returnToMatch()
+                } else if let start = controls.beginReplay(at: playback.elapsed, in: phaseRange) {
+                    playback.seek(to: start)
+                    updatePlayback()
+                }
+            } label: {
+                playbackLabel(replaying ? "VOLVER" : "OTRA VEZ",
+                              icon: replaying ? "forward.end.fill" : "gobackward", highlighted: replaying)
+            }
+            .disabled(!available)
+            .opacity(available ? 1 : 0.45)
+            .accessibilityLabel(replaying ? "Volver al partido" : "Repetir la jugada")
+            .accessibilityHint(replaying ? "Termina la repetición" : "Muestra los últimos segundos sin cambiar el marcador")
+            .accessibilityIdentifier("match.replay")
+
+            Button {
+                controls.togglePause()
+                updatePlayback()
+            } label: {
+                playbackLabel(paused ? "SEGUIR" : "PAUSA",
+                              icon: paused ? "play.fill" : "pause.fill", highlighted: paused)
+            }
+            .accessibilityLabel(paused ? "Reanudar" : "Pausar")
+            .accessibilityValue(replaying ? "Repetición" : "Partido")
+            .accessibilityIdentifier("match.pause")
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func playbackLabel(_ title: String, icon: String, highlighted: Bool) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 24, weight: .bold))
+            Text(title).font(.system(size: 12, weight: .black, design: .rounded))
+        }
+        .frame(width: 84, height: 60)
+        .foregroundColor(highlighted ? Color(hex: "#10242E") : .white)
+        .background(highlighted ? Color(hex: "#FFC93C") : Color(hex: "#28525C"),
+                    in: RoundedRectangle(cornerRadius: 18))
+        .contentShape(Rectangle())
     }
 
     private var bottomEvent: some View {
@@ -1429,7 +1627,7 @@ struct MatchSimulationModal: View {
             Text(currentEvent)
             .font(.system(size: 22, weight: .black, design: .rounded))
             .foregroundColor((currentEvent.contains("GOOOL") || currentEvent.contains("ATAJAD")) ? Color(hex: "#FFC93C") : .white)
-            .lineLimit(1)
+            .lineLimit(2)
             .minimumScaleFactor(0.65)
             Spacer(minLength: 0)
         }
@@ -1439,9 +1637,7 @@ struct MatchSimulationModal: View {
             .background(Color.black.opacity(0.26))
             .cornerRadius(20)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-                "Minuto \(matchMinute). \(home.short) \(displayHomeGoals), \(away.short) \(displayAwayGoals). \(currentEvent)"
-            )
+            .accessibilityLabel(accessibleEvent)
             .accessibilityAddTraits(.updatesFrequently)
             .accessibilityIdentifier("match.event")
     }
@@ -1498,7 +1694,7 @@ struct MatchSimulationModal: View {
                     .monospacedDigit()
             }
             Button {
-                SoundManager.shared.playTap()
+                if soundEnabled { SoundManager.shared.playTap() }
                 onFinish(result)
             } label: {
                 Text("CERRAR")
@@ -1648,437 +1844,49 @@ private struct PenaltyShootoutView: View {
     let awayFlag: String?
     let shootout: PenaltyShootout
     let elapsed: TimeInterval
+    let visibleShotCount: Int
     let duration: TimeInterval
     let reduceMotion: Bool
 
-    private var shotDuration: TimeInterval {
-        duration / Double(max(1, shootout.shots.count))
-    }
-
-    private var currentIndex: Int {
-        min(max(0, shootout.shots.count - 1), Int(elapsed / shotDuration))
-    }
-
-    private var currentShot: PenaltyShot {
-        shootout.shots[currentIndex]
-    }
-
-    private var localProgress: CGFloat {
-        let shotStart = Double(currentIndex) * shotDuration
-        return min(1, max(0, CGFloat((elapsed - shotStart) / shotDuration)))
-    }
-
-    private var visibleShotCount: Int {
-        let completed = Int(elapsed / shotDuration)
-        let includeCurrent = localProgress >= MatchPresentation.shotImpactProgress ? 1 : 0
-        return min(shootout.shots.count, completed + includeCurrent)
-    }
-
-    private var visibleScore: (home: Int, away: Int) {
-        shootout.score(after: visibleShotCount)
-    }
-
-    private var motionProgress: CGFloat {
-        guard reduceMotion else { return localProgress }
-        if localProgress < 0.44 { return 0 }
-        if localProgress < 0.78 { return 0.62 }
-        return 1
-    }
-
     var body: some View {
         GeometryReader { geo in
-            let shot = currentShot
-            let ball = ballPoint(for: shot)
-            let kicker = kickerPoint(for: shot.side)
-            let keeper = keeperPoint(for: shot)
-            let keeperTeam = team(for: shot.side == .home ? .away : .home)
-            let kits = MatchKitStyle.pair(home: home, away: away)
-            let kickerStyle = shot.side == .home ? kits.0 : kits.1
-            let keeperStyle = jerseyStyle(for: keeperTeam, fallback: ("#263645", "#FFC93C"))
-
-            ZStack {
-                PenaltyStadiumBackdrop()
-
-                PenaltyGoalView()
-                    .frame(width: geo.size.width * 0.48, height: geo.size.height * 0.3)
-                    .position(x: geo.size.width * 0.5, y: geo.size.height * 0.28)
-
-                PenaltyKeeperView(style: keeperStyle, progress: motionProgress, outcome: shot.outcome)
-                    .frame(width: 86, height: 72)
-                    .rotationEffect(.degrees(keeperRotation(for: shot)))
-                    .position(point(keeper, in: geo.size))
-
-                if !reduceMotion && motionProgress > 0.44 && motionProgress < 0.78 {
-                    let previous = ballPoint(for: shot, at: max(0.44, motionProgress - 0.035))
-                    Path { path in
-                        path.move(to: point(previous, in: geo.size))
-                        path.addLine(to: point(ball, in: geo.size))
+            let interval = max(0.001, duration / Double(max(1, shootout.shots.count)))
+            let index = max(0, min(shootout.shots.count - 1, Int(elapsed / interval)))
+            let phase = min(1, max(0, (elapsed - Double(index) * interval) / interval))
+            let styles = MatchKitStyle.pair(home: home, away: away)
+            let scale = min(geo.size.width / 1080, geo.size.height / 640)
+            if shootout.shots.indices.contains(index) {
+                let shot = shootout.shots[index]
+                let scene = PenaltyScene(
+                    shot: shot, index: index, phase: phase,
+                    kit: shot.side == .home ? styles.0 : styles.1,
+                    reduceMotion: reduceMotion)
+                ZStack(alignment: .bottom) {
+                    Canvas { context, size in
+                        scene.draw(in: &context, size: size)
                     }
-                    .stroke(Color.white.opacity(0.48), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                }
-
-                FootballView(isShot: true, spin: reduceMotion ? 0 : Double((ball.y - 0.72) * 5))
-                    .scaleEffect(ballScale)
-                    .position(point(ball, in: geo.size))
-
-                PenaltyKickerView(
-                    style: kickerStyle,
-                    number: currentIndex + 1,
-                    stride: reduceMotion ? 0 : sin(Double(smooth(min(1, motionProgress / 0.42))) * .pi * 5)
-                        * (1 - Double(smooth((motionProgress - 0.32) / 0.10))),
-                    kick: reduceMotion ? 0 : kickSwing,
-                    leftFooted: shot.side == .away
-                )
-                .frame(width: 92, height: 138)
-                .scaleEffect(1 - min(0.10, motionProgress / 0.42 * 0.10))
-                .rotationEffect(.degrees(shot.side == .home ? -3 : 3))
-                .position(x: kicker.x * geo.size.width, y: kicker.y * geo.size.height - 63)
-
-                if localProgress > 0.78 {
-                    PenaltyOutcomeFlash(outcome: shot.outcome)
-                        .position(x: geo.size.width * 0.5, y: geo.size.height * 0.51)
-                        .transition(.scale.combined(with: .opacity))
-                }
-
-                VStack {
-                    Spacer()
+                    .accessibilityHidden(true)
+                    if phase >= MatchPresentation.shotImpactProgress {
+                        Text(shot.outcome == .goal ? "¡GOOOL!" : "¡ATAJÓ!")
+                            .font(.system(size: 36 * scale, weight: .black, design: .rounded))
+                            .foregroundStyle(shot.outcome == .goal ? Color(hex: "#FFCF3F") : .white)
+                            .padding(.horizontal, 26 * scale)
+                            .padding(.vertical, 6 * scale)
+                            .background(Capsule().fill(Color(hex: "#102635").opacity(0.96)))
+                            .overlay(Capsule().stroke(.white.opacity(0.55), lineWidth: 1.5 * scale))
+                            .position(x: geo.size.width / 2, y: geo.size.height * 0.085)
+                    }
                     PenaltyShootoutStrip(
-                        home: home,
-                        away: away,
-                        homeFlag: homeFlag,
-                        awayFlag: awayFlag,
-                        shots: shootout.shots,
-                        visibleShotCount: visibleShotCount,
-                        score: visibleScore
+                        home: home, away: away, homeFlag: homeFlag, awayFlag: awayFlag,
+                        shots: shootout.shots, visibleShotCount: visibleShotCount,
+                        score: shootout.score(after: visibleShotCount), scale: scale
                     )
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 10 * scale)
                 }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 28))
-            .overlay(
-                RoundedRectangle(cornerRadius: 28)
-                    .stroke(Color.white.opacity(0.18), lineWidth: 2)
-            )
-        }
-    }
-
-    private var ballScale: CGFloat {
-        let travel = min(1, max(0, (motionProgress - 0.44) / 0.34))
-        let resolution = smooth((motionProgress - 0.78) / 0.22)
-        return 1 - travel * 0.36 + resolution * (currentShot.outcome == .goal ? -0.08 : 0.12)
-    }
-
-    private var kickSwing: Double {
-        let age = (Double(motionProgress) - 0.44) * shotDuration
-        if age < -0.12 { return -MatchMotionTimeline.smooth((age + 0.35) / 0.23) }
-        if age < 0.04 { return -1 + 2 * MatchMotionTimeline.smooth((age + 0.12) / 0.16) }
-        return 1 - MatchMotionTimeline.smooth((age - 0.04) / 0.38)
-    }
-
-    private func ballPoint(for shot: PenaltyShot, at sampledProgress: CGFloat? = nil) -> CGPoint {
-        let motionProgress = sampledProgress ?? self.motionProgress
-        let spot = CGPoint(x: 0.5, y: 0.72)
-        if motionProgress < 0.44 { return spot }
-        if motionProgress < 0.78 {
-            let t = (motionProgress - 0.44) / 0.34
-            let travel = t + 0.28 * t * (1 - t)
-            return interpolate(from: spot, to: shot.target, progress: travel)
-        }
-        if shot.outcome == .save {
-            let deflection = CGPoint(x: shot.target.x + (shot.target.x < 0.5 ? -0.13 : 0.13), y: 0.45)
-            return interpolate(from: shot.target, to: deflection, progress: smooth((motionProgress - 0.78) / 0.22))
-        }
-        let net = CGPoint(x: shot.target.x, y: max(0.18, shot.target.y - 0.05))
-        return interpolate(from: shot.target, to: net, progress: smooth((motionProgress - 0.78) / 0.22))
-    }
-
-    private func kickerPoint(for side: MatchSide) -> CGPoint {
-        let offset: CGFloat = side == .home ? -0.028 : 0.028
-        if motionProgress < 0.42 {
-            let run = smooth(motionProgress / 0.42)
-            return interpolate(from: CGPoint(x: 0.5 + offset, y: 0.94), to: CGPoint(x: 0.5 + offset * 0.35, y: 0.76), progress: run)
-        }
-        let followThrough = smooth((motionProgress - 0.42) / 0.18)
-        return CGPoint(x: 0.5 + offset * 0.35, y: 0.76 - 0.025 * followThrough)
-    }
-
-    private func keeperPoint(for shot: PenaltyShot) -> CGPoint {
-        let base = CGPoint(x: 0.5, y: 0.315)
-        guard motionProgress > 0.44 else { return base }
-        let dive = smooth((motionProgress - 0.47) / 0.31)
-        let point = interpolate(from: base, to: shot.keeperTarget, progress: dive)
-        return CGPoint(x: point.x, y: point.y + 0.07 * smooth((motionProgress - 0.78) / 0.20))
-    }
-
-    private func keeperRotation(for shot: PenaltyShot) -> Double {
-        guard motionProgress > 0.44 else { return 0 }
-        let direction = shot.keeperTarget.x < 0.5 ? -1.0 : 1.0
-        return direction * Double(smooth((motionProgress - 0.47) / 0.31)) * (shot.outcome == .save ? 62 : 48)
-    }
-
-    private func team(for side: MatchSide) -> Team {
-        side == .home ? home : away
-    }
-
-    private func jerseyStyle(for team: Team, fallback: (String, String)) -> JerseyStyle {
-        let colors = team.home.colors
-        let primary = colors.first ?? fallback.0
-        let secondary = colors.dropFirst().first ?? fallback.1
-        return JerseyStyle(primaryHex: primary, secondaryHex: secondary)
-    }
-
-    private func point(_ point: CGPoint, in size: CGSize) -> CGPoint {
-        CGPoint(x: point.x * size.width, y: point.y * size.height)
-    }
-
-    private func interpolate(from: CGPoint, to: CGPoint, progress: CGFloat) -> CGPoint {
-        CGPoint(x: from.x + (to.x - from.x) * progress, y: from.y + (to.y - from.y) * progress)
-    }
-
-    private func smooth(_ value: CGFloat) -> CGFloat {
-        let t = min(1, max(0, value))
-        return t * t * (3 - 2 * t)
-    }
-}
-
-private struct PenaltyStadiumBackdrop: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(hex: "#111B24"), Color(hex: "#1D3421"), Color(hex: "#2B7A39")],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            VStack(spacing: 0) {
-                crowdTier(color: Color(hex: "#263645"), rows: 3)
-                    .frame(height: 88)
-                crowdTier(color: Color(hex: "#1C2833"), rows: 4)
-                    .frame(height: 120)
-                Spacer()
-            }
-
-            ForEach(0..<5, id: \.self) { index in
-                Circle()
-                    .fill(Color.white.opacity(0.18))
-                    .frame(width: 130, height: 130)
-                    .blur(radius: 32)
-                    .offset(x: CGFloat(index - 2) * 170, y: -130)
-            }
-
-            VStack {
-                Spacer()
-                RoundedRectangle(cornerRadius: 0)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(hex: "#2F9A48"), Color(hex: "#1F7A36")],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(height: 290)
-            }
-
-            PenaltyBoxLines()
-                .stroke(Color.white.opacity(0.78), lineWidth: 3)
-                .padding(.top, 112)
-                .padding(.horizontal, 150)
-                .padding(.bottom, 42)
-        }
-    }
-
-    private func crowdTier(color: Color, rows: Int) -> some View {
-        Canvas { context, size in
-            context.fill(
-                Path(CGRect(origin: .zero, size: size)),
-                with: .color(color.opacity(0.92))
-            )
-
-            for index in 0..<(rows * 42) {
-                let dotSize = CGFloat(4 + index % 4)
-                let x = CGFloat((index * 29) % 1180)
-                let y = CGFloat(16 + ((index / 42) * 22) + (index % 3) * 3)
-                let rect = CGRect(x: x, y: y, width: dotSize, height: dotSize)
-                context.fill(Path(ellipseIn: rect), with: .color(crowdColor(index)))
+                .clipShape(RoundedRectangle(cornerRadius: 28))
+                .overlay(RoundedRectangle(cornerRadius: 28).stroke(.white.opacity(0.18), lineWidth: 2))
             }
         }
-    }
-
-    private func crowdColor(_ index: Int) -> Color {
-        switch index % 4 {
-        case 0:
-            return Color.white.opacity(0.72)
-        case 1:
-            return Color(hex: "#FFC93C").opacity(0.7)
-        case 2:
-            return Color(hex: "#75AADB").opacity(0.65)
-        default:
-            return Color(hex: "#FF7B3D").opacity(0.64)
-        }
-    }
-}
-
-private struct PenaltyBoxLines: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let box = CGRect(x: rect.midX - rect.width * 0.28, y: rect.minY + rect.height * 0.22, width: rect.width * 0.56, height: rect.height * 0.56)
-        path.addRect(box)
-        path.addEllipse(in: CGRect(x: rect.midX - 5, y: rect.maxY - rect.height * 0.22, width: 10, height: 10))
-        path.addArc(center: CGPoint(x: rect.midX, y: box.maxY), radius: rect.width * 0.11, startAngle: .degrees(205), endAngle: .degrees(335), clockwise: false)
-        return path
-    }
-}
-
-private struct PenaltyGoalView: View {
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 5)
-                .stroke(Color.white, lineWidth: 8)
-                .background(Color.white.opacity(0.06))
-
-            ForEach(1..<6, id: \.self) { index in
-                Rectangle()
-                    .fill(Color.white.opacity(0.22))
-                    .frame(width: 1.6)
-                    .offset(x: CGFloat(index - 3) * 42)
-            }
-
-            ForEach(1..<4, id: \.self) { index in
-                Rectangle()
-                    .fill(Color.white.opacity(0.2))
-                    .frame(height: 1.6)
-                    .offset(y: CGFloat(index - 2) * 28)
-            }
-
-            RoundedRectangle(cornerRadius: 5)
-                .stroke(Color.black.opacity(0.24), lineWidth: 2)
-                .offset(y: 7)
-        }
-        .shadow(color: Color.black.opacity(0.34), radius: 10, x: 0, y: 9)
-    }
-}
-
-private struct PenaltyKeeperView: View {
-    let style: JerseyStyle
-    let progress: CGFloat
-    let outcome: PenaltyShotOutcome
-
-    var body: some View {
-        Canvas { context, size in
-            var ctx = context
-            ctx.translateBy(x: size.width / 2, y: size.height / 2)
-            let reach = MatchMotionTimeline.smooth((Double(progress) - 0.47) / 0.31)
-            let skin = Color(hex: "#E8B58C")
-            let shorts = Color(hex: "#183447")
-            func limb(_ points: [CGPoint], _ color: Color, _ width: Double) {
-                var path = Path()
-                path.addLines(points)
-                ctx.stroke(path, with: .color(color),
-                           style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-            }
-            for side in [-1.0, 1.0] {
-                let hip = CGPoint(x: side * 5, y: 9)
-                let knee = CGPoint(x: side * (9 - reach * 3), y: 22)
-                let foot = CGPoint(x: side * (12 - reach * 5), y: 32 - side * reach * 3)
-                limb([hip, knee], shorts, 7)
-                limb([knee, foot], style.secondary, 5)
-                limb([foot, CGPoint(x: foot.x + side * 3, y: foot.y)], Color(hex: "#172A31"), 6)
-                let shoulder = CGPoint(x: side * 12, y: -17)
-                let elbow = CGPoint(x: side * (20 + reach * 5), y: -8 - reach * 10)
-                let hand = CGPoint(x: side * (26 + reach * 10), y: -14 - reach * 15)
-                limb([shoulder, elbow, hand], style.primary, 6)
-                ctx.fill(Path(roundedRect: CGRect(x: hand.x - 3.5, y: hand.y - 4, width: 7, height: 8), cornerRadius: 2.5),
-                         with: .color(.white))
-            }
-            let torso = Path(roundedRect: CGRect(x: -13, y: -22, width: 26, height: 33), cornerRadius: 5)
-            ctx.fill(torso, with: .color(style.primary))
-            ctx.stroke(torso, with: .color(.black.opacity(0.25)), lineWidth: 0.8)
-            ctx.fill(Path(roundedRect: CGRect(x: -11, y: 6, width: 22, height: 9), cornerRadius: 2), with: .color(shorts))
-            ctx.fill(Path(ellipseIn: CGRect(x: -8, y: -42, width: 16, height: 18)), with: .color(skin))
-            ctx.fill(Path(roundedRect: CGRect(x: -8, y: -43, width: 16, height: 6), cornerRadius: 3),
-                     with: .color(Color(hex: "#28303A")))
-            ctx.draw(Text("1").font(.system(size: 13, weight: .black, design: .rounded))
-                .foregroundColor(style.secondary), at: CGPoint(x: 0, y: -7))
-        }
-    }
-}
-
-private struct PenaltyKickerView: View {
-    let style: MatchKitStyle
-    let number: Int
-    let stride: Double
-    let kick: Double
-    let leftFooted: Bool
-
-    var body: some View {
-        Canvas { context, size in
-            var ctx = context
-            ctx.translateBy(x: size.width / 2, y: size.height / 2 - 3)
-            let skin = Color(hex: "#DCA57C")
-            let shorts = Color(hex: "#183447")
-            func line(_ points: [CGPoint], _ color: Color, _ width: Double) {
-                var path = Path()
-                path.addLines(points)
-                ctx.stroke(path, with: .color(color),
-                           style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-            }
-            ctx.fill(Path(ellipseIn: CGRect(x: -23, y: 60, width: 46, height: 9)),
-                     with: .color(.black.opacity(0.20)))
-            for side in [-1.0, 1.0] {
-                let kicking = (side < 0) == leftFooted
-                let reach = side * stride * 7 - (kicking ? kick * 29 : 0)
-                let hip = CGPoint(x: side * 10, y: 27)
-                let knee = CGPoint(x: side * 12 + (kicking ? kick * side * 4 : 0), y: 45 + reach * 0.45)
-                let foot = CGPoint(x: side * 12, y: 62 + reach)
-                line([hip, knee], skin, 9)
-                line([hip, CGPoint(x: hip.x, y: 36)], shorts, 12)
-                line([knee, foot], style.secondary, 7)
-                line([foot, CGPoint(x: foot.x, y: foot.y - 6)], Color(hex: "#172A31"), 8)
-                let shoulder = CGPoint(x: side * 21, y: -23)
-                let elbow = CGPoint(x: side * 30, y: -5 - abs(kick) * 7)
-                let hand = CGPoint(x: side * 29, y: 13 + side * stride * 8 - abs(kick) * 16)
-                line([shoulder, elbow, hand], skin, 7)
-                line([shoulder, CGPoint(x: side * 26, y: -13)], style.sleeveColor, 12)
-            }
-            let shirt = Path { path in
-                path.move(to: CGPoint(x: -8, y: -33))
-                path.addQuadCurve(to: CGPoint(x: -23, y: -24), control: CGPoint(x: -23, y: -33))
-                path.addLine(to: CGPoint(x: -19, y: 23))
-                path.addQuadCurve(to: CGPoint(x: 19, y: 23), control: CGPoint(x: 0, y: 27))
-                path.addLine(to: CGPoint(x: 23, y: -24))
-                path.addQuadCurve(to: CGPoint(x: 8, y: -33), control: CGPoint(x: 23, y: -33))
-                path.closeSubpath()
-            }
-            ctx.fill(shirt, with: .color(style.primary))
-            var fabric = ctx
-            fabric.clip(to: shirt)
-            style.drawPattern(in: &fabric, rect: CGRect(x: -23, y: -33, width: 46, height: 58))
-            fabric.fill(Path(CGRect(x: 13, y: -33, width: 12, height: 60)), with: .color(.black.opacity(0.12)))
-            ctx.stroke(shirt, with: .color(.black.opacity(0.24)), lineWidth: 1)
-            ctx.fill(Path(roundedRect: CGRect(x: -19, y: 21, width: 38, height: 11), cornerRadius: 3), with: .color(shorts))
-            ctx.draw(Text("\(number)").font(.system(size: 23, weight: .black, design: .rounded))
-                .foregroundColor(style.ink), at: CGPoint(x: 0, y: -4))
-            ctx.fill(Path(ellipseIn: CGRect(x: -11, y: -61, width: 22, height: 25)), with: .color(skin))
-            ctx.fill(Path(roundedRect: CGRect(x: -11.5, y: -63, width: 23, height: 20), cornerRadius: 8),
-                     with: .color(Color(hex: "#28303A")))
-            ctx.fill(Path(roundedRect: CGRect(x: -7, y: -41, width: 14, height: 8), cornerRadius: 3), with: .color(skin))
-        }
-    }
-}
-
-private struct PenaltyOutcomeFlash: View {
-    let outcome: PenaltyShotOutcome
-
-    var body: some View {
-        Text(outcome == .goal ? "GOOOL" : "ATAJÓ")
-            .font(.custom("Nunito-Black", size: 48))
-            .foregroundColor(outcome == .goal ? Color(hex: "#FFC93C") : .white)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 12)
-            .background(Capsule().fill(Color.black.opacity(0.46)))
-            .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 1.5))
-            .shadow(color: Color.black.opacity(0.4), radius: 12, x: 0, y: 7)
     }
 }
 
@@ -2090,60 +1898,503 @@ private struct PenaltyShootoutStrip: View {
     let shots: [PenaltyShot]
     let visibleShotCount: Int
     let score: (home: Int, away: Int)
+    let scale: CGFloat
 
     var body: some View {
-        VStack(spacing: 9) {
-            row(side: .home, team: home, flag: homeFlag, goals: score.home)
-            row(side: .away, team: away, flag: awayFlag, goals: score.away)
+        HStack(spacing: 18 * scale) {
+            row(.home, home, homeFlag, score.home)
+            Rectangle().fill(.white.opacity(0.3)).frame(width: scale, height: 26 * scale)
+            row(.away, away, awayFlag, score.away)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
-        .background(Color.black.opacity(0.38))
-        .cornerRadius(22)
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.14), lineWidth: 1))
+        .padding(.horizontal, 20 * scale)
+        .padding(.vertical, 8 * scale)
+        .background(Capsule().fill(Color(hex: "#102635").opacity(0.94)))
+        .overlay(Capsule().stroke(.white.opacity(0.28), lineWidth: 1.2 * scale))
     }
 
-    private func row(side: MatchSide, team: Team, flag: String?, goals: Int) -> some View {
-        HStack(spacing: 10) {
+    private func row(_ side: MatchSide, _ team: Team, _ flag: String?, _ score: Int) -> some View {
+        HStack(spacing: 9 * scale) {
             if let flag {
-                Text(flag).font(.system(size: 26))
+                Text(flag).font(.system(size: 25 * scale))
             } else {
-                CrestView(crest: team.crest, size: 30)
+                CrestView(crest: team.crest, size: 29 * scale)
             }
-            Text(team.short.uppercased())
-                .font(.custom("Nunito-Black", size: 15))
-                .foregroundColor(.white)
-                .frame(width: 48, alignment: .leading)
-            HStack(spacing: 8) {
-                ForEach(0..<5, id: \.self) { index in
-                    penaltyDot(for: sideShots(side)[index], globalIndex: globalIndex(side: side, localIndex: index))
-                }
+            Text(team.short.uppercased()).foregroundStyle(.white)
+                .font(.system(size: 18 * scale, weight: .black, design: .rounded))
+            ForEach(shots.indices.filter { shots[$0].side == side }, id: \.self) { i in
+                let visible = i < visibleShotCount
+                let goal = shots[i].outcome == .goal
+                Circle().fill(visible ? Color(hex: goal ? "#7DDB8B" : "#FF8870") : Color.white.opacity(0.15))
+                    .frame(width: 18 * scale, height: 18 * scale)
+                    .overlay(Circle().stroke(.white.opacity(0.5), lineWidth: scale))
+                    .overlay {
+                        if visible {
+                            Image(systemName: goal ? "checkmark" : "xmark")
+                                .font(.system(size: 10 * scale, weight: .black))
+                                .foregroundStyle(Color(hex: "#102635"))
+                        }
+                    }
             }
-            Spacer()
-            Text("\(goals)")
-                .font(.custom("Nunito-Black", size: 24))
-                .foregroundColor(Color(hex: "#FFC93C"))
-                .monospacedDigit()
+            Text("\(score)").foregroundStyle(Color(hex: "#FFCF3F"))
+                .font(.system(size: 24 * scale, weight: .black, design: .rounded)).monospacedDigit()
         }
-    }
-
-    private func penaltyDot(for shot: PenaltyShot, globalIndex: Int) -> some View {
-        let isVisible = globalIndex < visibleShotCount
-        return Circle()
-            .fill(isVisible ? (shot.outcome == .goal ? Color(hex: "#7DDB8B") : Color(hex: "#FF7B6B")) : Color.white.opacity(0.18))
-            .frame(width: 17, height: 17)
-            .overlay(Circle().stroke(Color.white.opacity(isVisible ? 0.72 : 0.22), lineWidth: 1.5))
-            .shadow(color: isVisible ? Color.black.opacity(0.28) : .clear, radius: 4, x: 0, y: 2)
-    }
-
-    private func sideShots(_ side: MatchSide) -> [PenaltyShot] {
-        shots.filter { $0.side == side }
-    }
-
-    private func globalIndex(side: MatchSide, localIndex: Int) -> Int {
-        localIndex * 2 + (side == .home ? 0 : 1)
     }
 }
+
+// One world-space play, sampled by both cameras. The goal line is z = 0;
+// x runs along the crossbar, y is height and the penalty spot is at z = 11.
+private struct PenaltyScene {
+    let shot: PenaltyShot
+    let index: Int
+    let phase: CGFloat
+    let kit: MatchKitStyle
+    let reduceMotion: Bool
+
+    private struct Position {
+        let x, y, z: CGFloat
+        init(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) {
+            self.x = x
+            self.y = y
+            self.z = z
+        }
+    }
+
+    private struct Camera {
+        let size: CGSize
+        let distance, cosine, sine, focal, height, center, horizon: CGFloat
+
+        func scale(_ x: CGFloat, _ z: CGFloat) -> CGFloat {
+            focal / max(0.5, distance - x * sine - z * cosine)
+        }
+
+        func p(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> CGPoint {
+            let f = scale(x, z)
+            return CGPoint(x: center + (x * cosine - z * sine) * f, y: horizon + (height - y) * f)
+        }
+
+        func project(_ v: Position) -> CGPoint { p(v.x, v.y, v.z) }
+    }
+
+    private var impact: CGFloat { MatchPresentation.shotImpactProgress }
+    private var goal: Bool { shot.outcome == .goal }
+    private var foot: CGFloat { shot.side == .home ? 1 : -1 }
+    // Hold the wind-up, then shoot at game speed. Score and reaction
+    // share the same impact, even across camera cuts.
+    static let strike: CGFloat = 0.655
+    private var time: CGFloat {
+        if !reduceMotion {
+            if phase < Self.strike {
+                let t = phase / Self.strike
+                return 0.44 * t * (0.35 + 0.65 * t)
+            }
+            if phase < impact { return 0.44 + (phase - Self.strike) * (impact - 0.44) / (impact - Self.strike) }
+            return phase
+        }
+        if phase < Self.strike { return 0 }
+        if phase < impact { return 0.6 }
+        return goal ? 0.98 : 0.81
+    }
+    private var sideCamera: Bool { !reduceMotion && time >= 0.645 && (!goal || time < 0.914) }
+    private var after: CGFloat { clamp((time - impact) / (1 - impact)) }
+    private var targetX: CGFloat { (shot.target.x - 0.5) * (goal ? 29 : 23) }
+    private var targetY: CGFloat { max(0.38, min(2.04, 1.18 + (0.29 - shot.target.y) * 11.6)) }
+
+    private func clamp(_ value: CGFloat) -> CGFloat { min(1, max(0, value)) }
+    private func ease(_ value: CGFloat) -> CGFloat {
+        let t = clamp(value)
+        return t * t * (3 - 2 * t)
+    }
+    private func camera(_ size: CGSize) -> Camera {
+        let h = size.height
+        if sideCamera {
+            // Cut on the moving ball. Keep the near post and the entire net in view.
+            let pan = ease((time - 0.645) / 0.2)
+            let s: CGFloat = (0.36 + 0.23 * pan) * foot
+            let d: CGFloat = 17.5 - 1.2 * pan
+            return Camera(
+                size: size, distance: d, cosine: sqrt(1 - s * s), sine: s,
+                focal: min(h * 2.67, size.width * 1.59), height: 3.25,
+                center: size.width * (0.5 + foot * (0.078 - 0.035 * pan)),
+                horizon: h * (0.054 + 0.052 * pan))
+        }
+        let run = reduceMotion ? 0 : ease(time / 0.53)
+        let d: CGFloat = 23.4 - 4.0 * run
+        let orbit = reduceMotion ? 0 : ease((time - 0.44) / 0.15)
+        let s: CGFloat = foot * (0.054 + 0.024 * run + 0.075 * orbit)
+        let lens: CGFloat = 2.22 + 0.08 * run
+        return Camera(
+            size: size, distance: d, cosine: sqrt(1 - s * s), sine: s,
+            focal: h * lens, height: 2.5, center: size.width * (0.5 + 0.052 * foot),
+            horizon: h * (0.431 - lens * 2.5 / d))
+    }
+
+    private func ball(at t: CGFloat) -> Position {
+        let u = clamp((t - 0.44) / (impact - 0.44))
+        let flight = u + 0.19 * u * (1 - u)
+        let depth: CGFloat = goal ? -0.12 : 0.42
+        if t <= impact {
+            let bend = 0.30 * sin(.pi * flight) * foot
+            return Position(
+                targetX * flight + bend,
+                0.115 + (targetY - 0.115) * flight + 1.55 * flight * (1 - flight),
+                11 + (depth - 11) * flight)
+        }
+        let age = clamp((t - impact) / (1 - impact))
+        if goal {
+            let net = clamp(age / 0.31)
+            let drop = clamp((age - 0.26) / 0.74)
+            let bounce = 0.22 * max(0, sin((drop - 0.72) * .pi / 0.28))
+            let y = max(0.115, targetY - 0.12 * net - 1.85 * targetY * drop * drop) + bounce
+            return Position(targetX * (1 + 0.052 * net), y, depth - 1.93 * net + 0.92 * ease(drop))
+        }
+        if abs(targetX) < 0.01 {
+            let catchY = targetY + (0.92 - targetY) * ease(age / 0.58)
+            return Position(0, catchY, 0.42)
+        }
+        let side: CGFloat = targetX < 0 ? -1 : 1
+        let y = max(0.115, targetY + 1.24 * age - (targetY + 1.5) * age * age)
+        return Position(targetX + side * 0.9 * age, y, depth + 2.4 * age)
+    }
+
+    func draw(in context: inout GraphicsContext, size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        let cam = camera(size)
+        stadium(&context, cam)
+        goalFrame(&context, cam)
+        let b = ball(at: time)
+        let radius = max(size.height * 0.015, cam.scale(b.x, b.z) * 0.125)
+        let ground = cam.p(b.x, 0, b.z)
+        let shadow = CGRect(
+            x: ground.x - radius, y: ground.y - radius * 0.22,
+            width: 2 * radius, height: 0.44 * radius)
+        context.fill(Path(ellipseIn: shadow), with: .color(.black.opacity(0.31 / (1 + b.y))))
+        keeper(&context, cam)
+        if !sideCamera { kicker(&context, cam) }
+        football(&context, cam, b, radius)
+        if goal && !reduceMotion && after > 0.58 { celebration(&context, cam) }
+    }
+
+    private func line(_ ctx: inout GraphicsContext, _ points: [CGPoint], _ color: Color, _ width: CGFloat) {
+        var path = Path()
+        path.addLines(points)
+        ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+    }
+
+    private func stadium(_ ctx: inout GraphicsContext, _ cam: Camera) {
+        let w = cam.size.width
+        let h = cam.size.height
+        let edge = cam.p(0, 0, -6).y
+        func background(_ x: CGFloat, height: CGFloat) -> CGPoint {
+            let screen = (x - cam.center) / cam.focal
+            let worldX = (screen * (cam.distance + 6 * cam.cosine) - 6 * cam.sine) / (cam.cosine + screen * cam.sine)
+            return cam.p(worldX, height, -6)
+        }
+        let near = background(-1, height: 0)
+        let far = background(w + 1, height: 0)
+        let left = background(-1, height: 0.51)
+        let right = background(w + 1, height: 0.51)
+        let slope = (right.y - left.y) / w
+        ctx.fill(
+            Path(CGRect(origin: .zero, size: cam.size)),
+            with: .linearGradient(
+                Gradient(colors: [Color(hex: "#101A31"), Color(hex: "#325266")]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: edge)))
+        let palette = [kit.primary, kit.secondary, Color.white, Color(hex: "#FBCD56"), Color(hex: "#6B98B3")]
+        let cheer = goal && !reduceMotion ? ease(after * 7) : 0
+        for row in 0..<9 {
+            var dots = Array(repeating: Path(), count: 5)
+            let level = (CGFloat(row) + 0.65) / 9
+            for i in 0..<90 {
+                let seed = (i * 29 + row * 37 + i * row * 7) % 73
+                let dx = CGFloat(i) + CGFloat(seed % 4) * 0.16
+                let x = (dx / 89) * w
+                let y = (left.y + slope * x) * level
+                let lift = h * 0.009 * cheer * sin(CGFloat(seed) + after * 10)
+                let r = h * (0.0036 + 0.00028 * CGFloat(row))
+                let dy = CGFloat(seed % 5) * h * 0.0016
+                dots[seed % 5].addEllipse(in: CGRect(x: x - r, y: y - r + dy + lift, width: 2 * r, height: 2.35 * r))
+            }
+            for i in dots.indices {
+                ctx.fill(dots[i], with: .color(palette[i].opacity(0.30 + 0.038 * Double(row) + 0.20 * cheer)))
+            }
+        }
+        var board = Path()
+        board.addLines([left, right, far, near])
+        board.closeSubpath()
+        ctx.fill(board, with: .color(Color(hex: "#122B42")))
+        for i in 0..<4 {
+            let cx = (CGFloat(i) + 0.5) * w / 4
+            let center = background(cx, height: 0.25)
+            var banner = ctx
+            banner.translateBy(x: center.x, y: center.y)
+            banner.rotate(by: .radians(atan(slope)))
+            let label = Text("CAMISETAS  BASTI").font(.system(size: 0.018 * h, weight: .black, design: .rounded))
+                .foregroundColor(i.isMultiple(of: 2) ? .white : Color(hex: "#FFCF3F"))
+            banner.draw(label, at: .zero)
+        }
+        line(&ctx, [left, right], .white.opacity(0.56), h * 0.002)
+        var pitch = Path()
+        pitch.addLines([near, far, CGPoint(x: w + 1, y: h), CGPoint(x: -1, y: h)])
+        pitch.closeSubpath()
+        ctx.fill(
+            pitch,
+            with: .linearGradient(
+                Gradient(colors: [Color(hex: "#21844D"), Color(hex: "#41A753"), Color(hex: "#12623E")]),
+                startPoint: CGPoint(x: 0, y: edge), endPoint: CGPoint(x: 0, y: h)))
+        var lawn = ctx
+        lawn.clip(to: pitch)
+        for i in -5...5 {
+            let x = CGFloat(i) * 5.6
+            let z: CGFloat = sideCamera ? 12 : 18
+            var path = Path()
+            path.addLines([cam.p(x, 0, -10), cam.p(x + 2.8, 0, -10), cam.p(x + 2.8, 0, z), cam.p(x, 0, z)])
+            path.closeSubpath()
+            lawn.fill(path, with: .color(.white.opacity(0.047)))
+        }
+        line(&lawn, [cam.p(-15, 0, 0), cam.p(15, 0, 0)], .white.opacity(0.85), h * 0.005)
+        line(
+            &lawn, [cam.p(-9.16, 0, 0), cam.p(-9.16, 0, 5.5), cam.p(9.16, 0, 5.5), cam.p(9.16, 0, 0)],
+            .white.opacity(0.86), h * 0.006)
+        if !sideCamera {
+            let spot = cam.p(0, 0, 11)
+            let r = cam.scale(0, 11) * 0.15
+            lawn.fill(
+                Path(ellipseIn: CGRect(x: spot.x - r, y: spot.y - 0.3 * r, width: 2 * r, height: 0.6 * r)),
+                with: .color(.white.opacity(0.95)))
+        }
+    }
+
+    private func goalFrame(_ ctx: inout GraphicsContext, _ cam: Camera) {
+        let h = cam.size.height
+        let flex = goal && !reduceMotion ? 0.48 * max(0, 1 - abs(after - 0.31) / 0.26) : 0
+        func net(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            let dx = x - targetX
+            let dy = y - targetY
+            let movement = flex * max(0, 1 - (dx * dx + dy * dy) * 0.57)
+            return cam.p(x, y, -1.84 - movement)
+        }
+        var netting = Path()
+        for i in 0...32 {
+            let x = 7.32 * (CGFloat(i) / 32 - 0.5)
+            netting.move(to: cam.p(x, 2.44, 0))
+            for j in (0...11).reversed() { netting.addLine(to: net(x, CGFloat(j) * 2.44 / 11)) }
+        }
+        for j in 0...11 {
+            let y = CGFloat(j) * 2.44 / 11
+            netting.move(to: cam.p(-3.66, y, 0))
+            for i in 0...32 { netting.addLine(to: net(7.32 * (CGFloat(i) / 32 - 0.5), y)) }
+            netting.addLine(to: cam.p(3.66, y, 0))
+        }
+        for i in 1...8 {
+            let z = -1.84 * CGFloat(i) / 8
+            netting.move(to: cam.p(-3.66, 0, z))
+            netting.addLine(to: cam.p(-3.66, 2.44, z))
+            netting.addLine(to: cam.p(3.66, 2.44, z))
+            netting.addLine(to: cam.p(3.66, 0, z))
+        }
+        var backing = Path()
+        backing.addLines([net(-3.66, 0), net(-3.66, 2.44), net(3.66, 2.44), net(3.66, 0)])
+        backing.closeSubpath()
+        ctx.fill(backing, with: .color(Color(hex: "#0A2438").opacity(0.30)))
+        ctx.stroke(netting, with: .color(.white.opacity(0.49)), lineWidth: h * 0.0018)
+        let posts = [cam.p(-3.66, 0, 0), cam.p(-3.66, 2.44, 0), cam.p(3.66, 2.44, 0), cam.p(3.66, 0, 0)]
+        line(&ctx, posts, Color(hex: "#22435A").opacity(0.7), h * 0.018)
+        line(&ctx, posts, .white, h * 0.012)
+        line(
+            &ctx, [cam.p(-3.66, 0, 0), net(-3.66, 0), net(3.66, 0), cam.p(3.66, 0, 0)], .white.opacity(0.85), h * 0.004)
+    }
+
+    private func keeper(_ ctx: inout GraphicsContext, _ cam: Camera) {
+        let side: CGFloat = shot.keeperTarget.x < 0.5 ? -1 : 1
+        let centerSave = !goal && abs(targetX) < 0.01
+        let push = ease((time - 0.542) / 0.238)
+        let load = ease((time - 0.34) / 0.16) * (1 - push)
+        let land = ease(after / 0.58)
+        let reach: CGFloat = centerSave ? 0 : push
+        let x = side * reach * (1.26 + 0.34 * land)
+        let handY = goal ? 1.18 + (0.29 - shot.keeperTarget.y) * 10 : targetY
+        let y = 0.92 - 0.16 * load + 0.23 * sin(push * .pi)
+        let diveY = centerSave ? max(0.48, handY - 0.74) : max(0.39, handY - 0.42)
+        let bodyY = (y + (diveY - y) * push) * (1 - land) + (centerSave ? 0.64 : 0.2) * land
+        let root = cam.p(x, bodyY, 0.22)
+        let scale = cam.scale(x, 0.22)
+        let angle = side * reach * (1.16 + 0.40 * land)
+        let shadow = cam.p(x, 0, 0.22)
+        ctx.fill(
+            Path(
+                ellipseIn: CGRect(
+                    x: shadow.x - scale * 0.71, y: shadow.y - scale * 0.074,
+                    width: scale * 1.42, height: scale * 0.15)), with: .color(.black.opacity(0.26)))
+        var body = ctx
+        body.translateBy(x: root.x, y: root.y)
+        body.rotate(by: .radians(angle))
+        body.scaleBy(x: scale / 100, y: scale / 100)
+        let shirt = Color(hex: shot.side == .home ? "#8934D3" : "#EC3C56")
+        let dark = Color(hex: "#17223B")
+        let skin = Color(hex: "#C78757")
+        var catches: [(CGPoint, CGPoint, CGPoint)] = []
+        for sign: CGFloat in [-1, 1] {
+            let hip = CGPoint(x: sign * 11, y: 2)
+            let squat = centerSave ? max(0, 0.92 - bodyY) : 0.16 * load
+            let knee = CGPoint(x: sign * (26 + squat * 47 - reach * 10), y: 40 - squat * 59)
+            let boot = CGPoint(x: sign * (36 - reach * 24), y: 87 - squat * 100 - reach * 7)
+            line(&body, [hip, knee, boot], dark, 14)
+            line(&body, [knee, boot], shirt, 12)
+            line(&body, [boot, CGPoint(x: boot.x + sign * 10, y: boot.y)], dark, 11)
+            let shoulder = CGPoint(x: sign * 19, y: -41)
+            let gloveX: CGFloat = centerSave ? sign * 0.148 : side * 2.30 + sign * 0.045
+            let gloveY = (handY + (centerSave ? 0 : sign * 0.11)) * (1 - land) + (centerSave ? 0.92 : 0.17) * land
+            let target = cam.p(gloveX + side * land * reach * 0.34, gloveY, 0.42)
+            let dx = (target.x - root.x) * 100 / scale
+            let dy = (target.y - root.y) * 100 / scale
+            let gx = dx * cos(angle) + dy * sin(angle)
+            let gy = dy * cos(angle) - dx * sin(angle)
+            // Reach over the head as the torso turns, then lock the gloves to the ball.
+            let contact = centerSave ? push : ease((push - 0.62) / 0.38)
+            let arm = centerSave ? 0 : push
+            let lift = CGPoint(x: sign * (58 - 48 * arm), y: -20 - 89 * arm)
+            let glove = CGPoint(x: lift.x + (gx - lift.x) * contact, y: lift.y + (gy - lift.y) * contact)
+            let elbow = CGPoint(
+                x: (shoulder.x + glove.x) * 0.5 + sign * 6, y: (shoulder.y + glove.y) * 0.5 + 10 * (1 - push))
+            if centerSave && push > 0.30 {
+                catches.append((shoulder, elbow, glove))
+                continue
+            }
+            line(&body, [shoulder, elbow, glove], dark, 15)
+            line(&body, [shoulder, elbow, glove], shirt, 12)
+            line(&body, [glove, CGPoint(x: glove.x + sign * 3, y: glove.y - 4)], .white, 17)
+        }
+        let torso = Path(roundedRect: CGRect(x: -23, y: -54, width: 46, height: 60), cornerRadius: 10)
+        body.fill(torso, with: .color(shirt))
+        body.stroke(torso, with: .color(dark.opacity(0.6)), lineWidth: 1.8)
+        line(&body, [CGPoint(x: -15, y: 2), CGPoint(x: 15, y: 2)], dark, 15)
+        body.draw(
+            Text("1").font(.system(size: 26, weight: .black, design: .rounded)).foregroundColor(.white),
+            at: CGPoint(x: 0, y: -26))
+        body.fill(Path(ellipseIn: CGRect(x: -15, y: -87, width: 30, height: 35)), with: .color(skin))
+        body.fill(Path(roundedRect: CGRect(x: -16, y: -89, width: 32, height: 13), cornerRadius: 6), with: .color(dark))
+        for dx: CGFloat in [-6, 6] {
+            body.fill(Path(ellipseIn: CGRect(x: dx - 1.7, y: -71, width: 3.4, height: 4.7)), with: .color(dark))
+        }
+        for (shoulder, elbow, glove) in catches {
+            line(&body, [shoulder, elbow, glove], dark, 15)
+            line(&body, [shoulder, elbow, glove], shirt, 12)
+            line(&body, [glove, CGPoint(x: glove.x, y: glove.y - 4)], .white, 17)
+        }
+    }
+
+    private func kicker(_ ctx: inout GraphicsContext, _ cam: Camera) {
+        let run = ease(time / 0.44)
+        let follow = ease((time - 0.44) / 0.16)
+        let joy = goal ? ease(after / 0.62) : 0
+        let jump = goal && !reduceMotion ? 0.23 * sin(.pi * clamp((after - 0.59) / 0.41)) : 0
+        let z: CGFloat = 14.85 - 3.74 * run - 0.84 * follow
+        // With a fixed accessibility camera, leave the near post fully visible too.
+        let clearance: CGFloat = reduceMotion ? 1.70 : 0.57
+        let x = -foot * (1.47 - 1.27 * run + clearance * follow)
+        let scale = cam.scale(x, z) / 100
+        let at = cam.p(x, 0, z)
+        let stride = sin(run * .pi * 6) * (1 - ease((time - 0.36) / 0.068))
+        let swing = -ease((time - 0.37) / 0.045) + 2 * ease((time - 0.415) / 0.051) - ease((time - 0.466) / 0.097)
+        let strike = ease((time - 0.363) / 0.057) * (1 - ease((time - 0.473) / 0.075))
+        var body = ctx
+        body.translateBy(x: at.x, y: at.y)
+        body.scaleBy(x: scale * foot, y: scale)
+        body.fill(Path(ellipseIn: CGRect(x: -40, y: -7, width: 80, height: 14)), with: .color(.black.opacity(0.25)))
+        body.translateBy(x: 0, y: -jump * 100 - abs(stride) * 3)
+        let skin = Color(hex: index.isMultiple(of: 3) ? "#DA9769" : "#A26443")
+        let dark = Color(hex: "#122337")
+        for side: CGFloat in [-1, 1] {
+            let kick: CGFloat = side > 0 ? swing : 0
+            let knee = CGPoint(x: side * 14 + kick * 5, y: -48 - abs(kick) * 9)
+            let footY = -6 - max(0, side * stride) * 25 - max(0, kick) * 38 - max(0, -kick) * 26
+            let toe = CGPoint(x: side * 17 - kick * 9, y: footY)
+            let hip = CGPoint(x: side * 11, y: -78)
+            line(&body, [hip, knee], skin, 15)
+            line(&body, [knee, toe], .white, 12)
+            line(&body, [knee, CGPoint(x: knee.x, y: knee.y + 4)], kit.primary, 13)
+            line(&body, [toe, CGPoint(x: toe.x + side * 7, y: toe.y + 1)], dark, 11)
+            line(&body, [hip, CGPoint(x: side * 14, y: -64)], dark, 22)
+            let shoulder = CGPoint(x: side * 21, y: -128)
+            let open = max(joy, strike * (side < 0 ? 0.83 : 0.27))
+            let elbow = CGPoint(x: side * (34 + open * 13), y: -106 - joy * 41 - strike * 9)
+            let hand = CGPoint(
+                x: side * (35 + open * 36), y: -85 - side * stride * 17 - joy * 88 - strike * (side < 0 ? 49 : 32))
+            line(&body, [shoulder, elbow, hand], skin, 11)
+            line(
+                &body, [shoulder, CGPoint(x: (shoulder.x + elbow.x) * 0.5, y: (shoulder.y + elbow.y) * 0.5)],
+                kit.sleeveColor, 19)
+        }
+        body.fill(Path(roundedRect: CGRect(x: -23, y: -90, width: 46, height: 23), cornerRadius: 7), with: .color(dark))
+        body.translateBy(x: 0, y: -83)
+        body.rotate(by: .radians(-0.15 * strike + 0.043 * stride))
+        let rect = CGRect(x: -26, y: -56, width: 52, height: 58)
+        let shirt = Path(roundedRect: rect, cornerRadius: 9)
+        body.fill(shirt, with: .color(kit.primary))
+        var clipped = body
+        clipped.clip(to: shirt)
+        kit.drawPattern(in: &clipped, rect: rect)
+        clipped.fill(
+            Path(rect),
+            with: .linearGradient(
+                Gradient(colors: [.white.opacity(0.16), .clear, .black.opacity(0.20)]),
+                startPoint: CGPoint(x: -26, y: 0), endPoint: CGPoint(x: 26, y: 0)))
+        body.stroke(shirt, with: .color(.black.opacity(0.32)), lineWidth: 1.2)
+        body.scaleBy(x: foot, y: 1)
+        let number = [10, 9, 7, 11, 8][(index / 2) % 5]
+        body.draw(
+            Text("\(number)").font(.system(size: 32, weight: .black, design: .rounded)).foregroundColor(kit.ink),
+            at: CGPoint(x: 0, y: -24))
+        body.fill(Path(roundedRect: CGRect(x: -9, y: -64, width: 18, height: 12), cornerRadius: 5), with: .color(skin))
+        body.fill(Path(ellipseIn: CGRect(x: -17, y: -92, width: 34, height: 35)), with: .color(skin))
+        body.fill(
+            Path(roundedRect: CGRect(x: -17, y: -93, width: 34, height: 28), cornerRadius: 10), with: .color(dark))
+        body.fill(
+            Path(roundedRect: CGRect(x: -13, y: -91, width: 23, height: 6), cornerRadius: 3),
+            with: .color(.white.opacity(0.10)))
+    }
+
+    private func celebration(_ ctx: inout GraphicsContext, _ cam: Camera) {
+        let t = clamp((after - 0.58) / 0.42)
+        let h = cam.size.height
+        let colors = [kit.primary, kit.secondary, .white, Color(hex: "#FFCF3F")]
+        for i in 0..<54 {
+            let side: CGFloat = i.isMultiple(of: 2) ? 1 : -1
+            let speed = CGFloat((i * 31) % 23) / 23
+            let x = h * ((0.25 + 0.28 * speed) * t - 0.04)
+            let y = h * (0.72 - t * (1.14 + CGFloat((i * 13) % 29) / 35) + 1.38 * t * t)
+            var confetti = ctx
+            confetti.translateBy(x: side > 0 ? x : cam.size.width - x, y: y)
+            confetti.rotate(by: .radians(CGFloat(i) + 7 * t))
+            confetti.opacity = min(1, (1 - t) * 4)
+            confetti.fill(
+                Path(CGRect(x: -0.004 * h, y: -0.009 * h, width: 0.008 * h, height: 0.018 * h)),
+                with: .color(colors[i % 4]))
+        }
+    }
+
+    private func football(_ ctx: inout GraphicsContext, _ cam: Camera, _ b: Position, _ r: CGFloat) {
+        let at = cam.project(b)
+        if !reduceMotion && time > 0.44 && time < impact {
+            for i in 1...6 {
+                let previous = cam.project(ball(at: max(0.44, time - CGFloat(i) * 0.004)))
+                let next = cam.project(ball(at: max(0.44, time - CGFloat(i - 1) * 0.004)))
+                line(&ctx, [previous, next], .white.opacity(Double(7 - i) * 0.077), r * CGFloat(7 - i) / 7)
+            }
+        }
+        var ball = ctx
+        ball.translateBy(x: at.x, y: at.y)
+        ball.rotate(by: .radians(max(0, time - 0.44) * 29))
+        let circle = Path(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r))
+        ball.fill(circle, with: .color(.white))
+        ball.stroke(circle, with: .color(Color(hex: "#132639")), lineWidth: r * 0.13)
+        var panel = ball.resolve(Image(systemName: "soccerball"))
+        panel.shading = .color(Color(hex: "#131F2C"))
+        ball.draw(panel, in: CGRect(x: -r * 0.94, y: -r * 0.94, width: r * 1.88, height: r * 1.88))
+    }
+}
+
+
 
 private struct BallTrail: Shape {
     let from: CGPoint

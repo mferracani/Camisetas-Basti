@@ -11,6 +11,7 @@ struct MatchPitchView: View {
     let elapsed: TimeInterval
     let duration: TimeInterval
     let reduceMotion: Bool
+    var supportedSide: MatchSide? = nil
 
     private var moment: MatchGoalMoment? {
         guard let beat = beats.last(where: {
@@ -20,7 +21,7 @@ struct MatchPitchView: View {
         let impact = beat.startProgress + (beat.endProgress - beat.startProgress) * MatchPresentation.shotImpactProgress
         let age = (progress - impact) * duration
         guard age < 2.4 else { return nil }
-        return MatchGoalMoment(side: scorer.side, age: age)
+        return MatchGoalMoment(scorer: scorer, age: age, supported: scorer.side == supportedSide)
     }
 
     var body: some View {
@@ -28,17 +29,29 @@ struct MatchPitchView: View {
             let field = CGRect(x: geo.size.width * 0.075, y: geo.size.height * 0.075,
                                width: geo.size.width * 0.85, height: geo.size.height * 0.85)
             let styles = MatchKitStyle.pair(home: home, away: away)
+            let moment = self.moment
             ZStack {
-                MatchStadium(homeColor: styles.0.primary, awayColor: styles.1.primary)
+                if reduceMotion {
+                    MatchStadium(homeColor: styles.0.primary, awayColor: styles.1.primary)
+                }
                 Canvas { context, size in
                     #if DEBUG
                     let drawStart = CFAbsoluteTimeGetCurrent()
                     defer { MatchRenderProbe.shared.record(start: drawStart, progress: progress) }
                     #endif
                     guard let frame else { return }
+                    if !reduceMotion {
+                        MatchBroadcast(frame: frame, beats: beats, time: elapsed, duration: duration,
+                                       moment: moment, home: styles.0, away: styles.1).draw(&context, size: size)
+                        return
+                    }
                     let painter = MatchPitchPainter(field: field, scale: min(1.15, max(0.72, size.width / 1000)))
                     painter.drawCrowd(in: &context, size: size, time: reduceMotion ? 0 : elapsed, moment: moment,
                                       home: styles.0.primary, away: styles.1.primary)
+                    if !reduceMotion, let moment {
+                        painter.drawCelebration(in: &context, moment: moment,
+                                                color: moment.side == .home ? styles.0.primary : styles.1.primary)
+                    }
                     painter.drawGoalNets(in: &context, moment: reduceMotion ? nil : moment)
                     painter.drawSetPiece(in: &context, frame: frame)
                     let players = [MatchSide.home, .away].flatMap { side in
@@ -56,14 +69,11 @@ struct MatchPitchView: View {
                                            reduceMotion: reduceMotion)
                     }
                     painter.drawBall(in: &context, frame: frame)
-                    if !reduceMotion, let moment {
-                        painter.drawCelebration(in: &context, moment: moment,
-                                                color: moment.side == .home ? styles.0.primary : styles.1.primary)
-                    }
                 }
                 if let moment {
-                    goalBanner(moment)
-                        .position(x: geo.size.width / 2, y: geo.size.height * 0.20)
+                    goalBanner(moment, kit: moment.side == .home ? styles.0 : styles.1)
+                        .scaleEffect(min(1.05, geo.size.height / 650))
+                        .position(x: geo.size.width / 2, y: geo.size.height * 0.098)
                 } else if let frame, let outcome = frame.beat.action.shotOutcome,
                           frame.localProgress >= MatchPresentation.shotImpactProgress {
                     outcomeBadge(outcome)
@@ -85,22 +95,39 @@ struct MatchPitchView: View {
         .accessibilityHidden(true)
     }
 
-    private func goalBanner(_ moment: MatchGoalMoment) -> some View {
+    private func goalBanner(_ moment: MatchGoalMoment, kit: MatchKitStyle) -> some View {
         let team = moment.side == .home ? home : away
-        return HStack(spacing: 14) {
-            CrestView(crest: team.crest, size: 44)
-                .padding(8).background(Circle().fill(.white))
+        let gold = Color(hex: "#FFD55B")
+        let navy = Color(hex: "#102737")
+        let pop = reduceMotion ? 0 : exp(-moment.age * 5) * sin(moment.age * 18)
+        return HStack(spacing: 12) {
+            CrestView(crest: team.crest, size: 38)
+                .padding(6).background(Circle().fill(.white))
             VStack(alignment: .leading, spacing: -3) {
-                Text("¡GOOOL!").font(.system(size: 40, weight: .black, design: .rounded))
-                    .foregroundColor(Color(hex: "#FFC93C"))
-                Text(team.short.uppercased()).font(.system(size: 16, weight: .black, design: .rounded))
+                Text("¡GOOOL!").font(.system(size: 32, weight: .black, design: .rounded))
+                    .foregroundColor(gold)
+                Text(team.short.uppercased()).font(.system(size: 15, weight: .heavy, design: .rounded))
                     .foregroundColor(.white)
             }
+            ZStack {
+                Canvas { context, size in
+                    kit.drawShirt(in: &context, rect: CGRect(origin: .zero, size: size))
+                }
+                .frame(width: 52, height: 44)
+                .mask(Image(systemName: "tshirt.fill").resizable().scaledToFit())
+                Text("\(moment.scorer.index + 1)")
+                    .font(.system(size: 17, weight: .black, design: .rounded))
+                    .foregroundColor(kit.ink)
+                    .padding(.horizontal, 2)
+                    .background(kit.primary.opacity(0.90), in: RoundedRectangle(cornerRadius: 4))
+            }
         }
-        .padding(.horizontal, 22).padding(.vertical, 10)
-        .background(Capsule().fill(Color(hex: "#142936").opacity(0.96)))
-        .overlay(Capsule().stroke(Color(hex: "#FFC93C"), lineWidth: 2))
-        .scaleEffect(reduceMotion ? 1 : 1 + 0.10 * exp(-moment.age * 5) * sin(moment.age * 18))
+        .fixedSize()
+        .padding(.leading, 10).padding(.trailing, 19).padding(.vertical, 8)
+        .background(Capsule().fill(navy))
+        .overlay(Capsule().stroke(moment.supported ? gold : .white.opacity(0.72), lineWidth: 2))
+        .shadow(color: .black.opacity(0.25), radius: 5, y: 4)
+        .scaleEffect(1 + (moment.supported ? 0.14 : 0.08) * pop)
         .opacity(reduceMotion ? 1 : min(1, max(0, (2.4 - moment.age) / 0.35)))
     }
 
@@ -156,8 +183,10 @@ private final class MatchRenderProbe: @unchecked Sendable {
 #endif
 
 private struct MatchGoalMoment {
-    let side: MatchSide
+    let scorer: MatchPlayerRef
     let age: Double
+    let supported: Bool
+    var side: MatchSide { scorer.side }
 }
 
 private struct MatchStadium: View {
@@ -167,67 +196,143 @@ private struct MatchStadium: View {
     var body: some View {
         Canvas { context, size in
             let bounds = CGRect(origin: .zero, size: size)
-            context.fill(Path(bounds), with: .color(Color(hex: "#142A2C")))
             let field = CGRect(x: size.width * 0.075, y: size.height * 0.075,
                                width: size.width * 0.85, height: size.height * 0.85)
-            context.fill(Path(roundedRect: field.insetBy(dx: -12, dy: -12), cornerRadius: 12),
-                         with: .color(Color(hex: "#23533E")))
-            context.fill(Path(field), with: .linearGradient(
-                Gradient(colors: [Color(hex: "#389753"), Color(hex: "#267747")]),
-                startPoint: CGPoint(x: field.minX, y: field.minY), endPoint: CGPoint(x: field.maxX, y: field.maxY)))
-            for stripe in 0..<12 where stripe.isMultiple(of: 2) {
-                let rect = CGRect(x: field.minX + CGFloat(stripe) * field.width / 12,
-                                  y: field.minY, width: field.width / 12, height: field.height)
-                context.fill(Path(rect), with: .color(.white.opacity(0.045)))
+            let unit = min(1.15, max(0.72, size.width / 1000))
+            let rail = field.insetBy(dx: -size.width * 0.035, dy: -size.height * 0.024)
+            let apron = Path(roundedRect: rail, cornerRadius: 24 * unit)
+            context.fill(Path(bounds), with: .color(Color(hex: "#102333")))
+
+            // Stationary tiers and aisle breaks are independent of the match clock.
+            // Batch by colour so the stands cost a handful of fills.
+            var seats = [Path(), Path(), Path(), Path()]
+            for right in [false, true] {
+                let team = right ? awayColor : homeColor
+                for row in 0..<4 {
+                    let x = size.width * (0.004 + CGFloat(row) * 0.0085)
+                    for i in 0..<58 where i % 15 < 13 {
+                        let y = size.height * (0.057 + CGFloat(i) * 0.0155)
+                        let bucket = (i * 7 + row * 3 + i / 3 + row * i) % 9
+                        let tone = bucket < 4 ? (right ? 1 : 0) : (bucket < 6 ? 2 : 3)
+                        let seat = CGRect(x: (right ? size.width - x : x) - unit * 2.3, y: y,
+                                          width: unit * 4.6, height: unit * 4.6)
+                        seats[tone].addEllipse(in: seat)
+                    }
+                }
+                let strip = CGRect(x: right ? size.width * 0.51 : size.width * 0.075,
+                                   y: rail.minY - 3 * unit, width: size.width * 0.415, height: 2 * unit)
+                context.fill(Path(strip), with: .color(team.opacity(0.78)))
             }
-            // Field markings and the ball use precisely the same pitch rectangle.
+            let tones = [homeColor.opacity(0.39), awayColor.opacity(0.39), Color.white.opacity(0.32), .white.opacity(0.11)]
+            for i in seats.indices { context.fill(seats[i], with: .color(tones[i])) }
+            context.stroke(apron, with: .color(.white.opacity(0.21)), lineWidth: 3 * unit)
+            context.fill(apron, with: .color(Color(hex: "#19523F")))
+
+            // Continuous mowing stripes extend over the run-off area. Light falls off
+            // towards the stands so that pale kits and the ball retain their edges.
+            var turf = context
+            turf.clip(to: apron)
+            turf.fill(apron, with: .linearGradient(
+                Gradient(colors: [Color(hex: "#237F4F"), Color(hex: "#39984E"), Color(hex: "#258450")]),
+                startPoint: CGPoint(x: field.midX, y: field.minY), endPoint: CGPoint(x: field.midX, y: field.maxY)))
+            var stripes = Path()
+            let lane = field.width / 16
+            for i in stride(from: 0, through: 16, by: 2) {
+                stripes.addRect(CGRect(x: field.minX + CGFloat(i) * lane, y: rail.minY,
+                                       width: lane, height: rail.height))
+            }
+            turf.fill(stripes, with: .color(Color(hex: "#CEFF84").opacity(0.087)))
+            turf.fill(apron, with: .radialGradient(
+                Gradient(colors: [Color(hex: "#EDFF93").opacity(0.10), .clear, Color(hex: "#002838").opacity(0.30)]),
+                center: CGPoint(x: field.midX, y: field.midY), startRadius: 0, endRadius: field.width * 0.62))
+            turf.stroke(apron, with: .color(Color(hex: "#052D33").opacity(0.26)), lineWidth: 16 * unit)
+
+            // Keep the markings on the same projection as the players and ball.
             var lines = Path(field)
             lines.move(to: CGPoint(x: field.midX, y: field.minY))
             lines.addLine(to: CGPoint(x: field.midX, y: field.maxY))
             let radius = field.width * 0.087
+            let lineColor = Color.white.opacity(0.75)
             lines.addEllipse(in: CGRect(x: field.midX - radius, y: field.midY - radius,
                                        width: radius * 2, height: radius * 2))
+            var spots = Path()
+            spots.addEllipse(in: CGRect(x: field.midX - 3 * unit, y: field.midY - 3 * unit,
+                                        width: 6 * unit, height: 6 * unit))
             for right in [false, true] {
-                let x = right ? field.maxX - field.width * 0.16 : field.minX
-                lines.addRect(CGRect(x: x, y: field.midY - field.height * 0.24,
-                                     width: field.width * 0.16, height: field.height * 0.48))
-                lines.addRect(CGRect(x: right ? field.maxX - field.width * 0.055 : field.minX,
-                                     y: field.midY - field.height * 0.13,
-                                     width: field.width * 0.055, height: field.height * 0.26))
-                let spot = CGPoint(x: right ? field.maxX - field.width * 0.11 : field.minX + field.width * 0.11,
-                                   y: field.midY)
-                context.fill(Path(ellipseIn: CGRect(x: spot.x - 2.5, y: spot.y - 2.5, width: 5, height: 5)),
-                             with: .color(.white.opacity(0.8)))
+                let end = right ? field.maxX : field.minX
+                let inward: CGFloat = right ? -1 : 1
+                for (w, h) in [(0.16, 0.25), (0.055, 0.135)] {
+                    let x = end + inward * field.width * w
+                    lines.move(to: CGPoint(x: end, y: field.midY - field.height * h))
+                    lines.addLine(to: CGPoint(x: x, y: field.midY - field.height * h))
+                    lines.addLine(to: CGPoint(x: x, y: field.midY + field.height * h))
+                    lines.addLine(to: CGPoint(x: end, y: field.midY + field.height * h))
+                }
+                let spot = CGPoint(x: end + inward * field.width * 0.11, y: field.midY)
+                spots.addEllipse(in: CGRect(x: spot.x - 2.5 * unit, y: spot.y - 2.5 * unit,
+                                            width: 5 * unit, height: 5 * unit))
+                let angle = acos(field.width * 0.05 / max(1, radius))
+                let axis = right ? Double.pi : 0
+                var arc = Path()
+                arc.addArc(center: spot, radius: radius, startAngle: .radians(axis - angle),
+                           endAngle: .radians(axis + angle), clockwise: false)
+                // Stroke separately. Appending an arc to the open six-yard box
+                // can connect its last point to the beginning of the arc.
+                context.stroke(arc, with: .color(lineColor), lineWidth: 1.9 * unit)
+                for bottom in [false, true] {
+                    let y = bottom ? field.maxY : field.minY
+                    let corner = field.width * 0.014
+                    let vy: CGFloat = bottom ? -corner : corner
+                    let vx = corner * inward
+                    lines.move(to: CGPoint(x: end + vx, y: y))
+                    lines.addCurve(to: CGPoint(x: end, y: y + vy),
+                                   control1: CGPoint(x: end + vx, y: y + vy * 0.55),
+                                   control2: CGPoint(x: end + vx * 0.55, y: y + vy))
+                }
             }
-            context.stroke(lines, with: .color(.white.opacity(0.74)), lineWidth: 2)
-            context.fill(Path(ellipseIn: CGRect(x: field.midX - 3, y: field.midY - 3, width: 6, height: 6)),
-                         with: .color(.white))
+            context.stroke(lines, with: .color(lineColor), lineWidth: 1.9 * unit)
+            context.fill(spots, with: .color(.white.opacity(0.88)))
             for right in [false, true] {
                 for bottom in [false, true] {
                     let x = right ? field.maxX : field.minX
                     let y = bottom ? field.maxY : field.minY
+                    let direction: CGFloat = right ? 1 : -1
                     var flag = Path()
-                    flag.move(to: CGPoint(x: x, y: y + 2))
-                    flag.addLine(to: CGPoint(x: x, y: y - 12))
-                    context.stroke(flag, with: .color(.white), lineWidth: 1.6)
-                    flag.addLine(to: CGPoint(x: x + (right ? -9 : 9), y: y - 9))
-                    flag.addLine(to: CGPoint(x: x, y: y - 6))
-                    context.fill(flag, with: .color(Color(hex: "#FFC93C")))
+                    flag.move(to: CGPoint(x: x, y: y + unit))
+                    flag.addLine(to: CGPoint(x: x, y: y - 13 * unit))
+                    context.stroke(flag, with: .color(.white), lineWidth: 1.6 * unit)
+                    flag.addLine(to: CGPoint(x: x + direction * 11 * unit, y: y - 9 * unit))
+                    flag.addLine(to: CGPoint(x: x, y: y - 5 * unit))
+                    context.fill(flag, with: .color(Color(hex: "#FFD440")))
                 }
             }
+            // A single wordmark stays readable even under two white home shirts.
+            let baseline = CGPoint(x: size.width / 2, y: size.height * 0.975)
+            let labelSize = min(11 * unit, size.height * 0.024)
+            context.draw(Text("CAMISETAS BASTI").font(.system(size: labelSize, weight: .black, design: .rounded))
+                .tracking(1.8 * unit).foregroundColor(.white), at: baseline)
             for right in [false, true] {
-                let board = CGRect(x: right ? size.width * 0.62 : size.width * 0.17,
-                                   y: size.height * 0.949, width: size.width * 0.21, height: size.height * 0.032)
-                context.fill(Path(roundedRect: board, cornerRadius: 4),
-                             with: .color((right ? awayColor : homeColor).opacity(0.7)))
-                context.draw(Text("CAMISETAS BASTI").font(.system(size: 9, weight: .black, design: .rounded))
-                    .foregroundColor(.white), at: CGPoint(x: board.midX, y: board.midY))
+                let color = right ? awayColor : homeColor
+                var ribbon = Path()
+                for i in 0..<12 {
+                    let width = size.width * 0.026
+                    let x = size.width * 0.085 + CGFloat(i) * width
+                    let rect = CGRect(x: right ? size.width - x - width : x, y: baseline.y - 3 * unit,
+                                      width: width - 2 * unit, height: 6 * unit)
+                    ribbon.addRoundedRect(in: rect, cornerSize: CGSize(width: 1.5, height: 1.5))
+                }
+                context.fill(ribbon, with: .color(color.opacity(0.72)))
             }
         }
     }
 }
 
 private struct MatchPitchPainter {
+    var angleOffset: Double = 0
+    var heroTime: Double? = nil
+    var broadcast = false
+    var forcedLook: Double? = nil
+    var isEndView = false
     let field: CGRect
     let scale: CGFloat
 
@@ -257,17 +362,23 @@ private struct MatchPitchPainter {
 
     func drawCrowd(in context: inout GraphicsContext, size: CGSize, time: Double,
                    moment: MatchGoalMoment?, home: Color, away: Color) {
+        let cheering = moment != nil && time != 0
+        var people = [Path(), Path(), Path(), Path()]
         for row in 0..<3 {
-            for seat in 0..<76 {
+            for seat in 0..<100 where seat % 25 < 23 {
                 let phase = Double(seat) * 0.71 + Double(row) * 1.8
-                let cheer = moment == nil ? 0.4 : 2.0
-                let bounce = time == 0 ? 0 : sin(time * (moment == nil ? 1.8 : 10) + phase) * cheer
-                let x = size.width * (0.085 + Double(seat) * 0.011)
-                let y = size.height * 0.018 + Double(row) * 6 + bounce
-                let color = seat.isMultiple(of: 5) ? Color(hex: "#F2D8B5") : (seat < 38 ? home : away)
-                context.fill(Path(roundedRect: CGRect(x: x, y: y, width: 5, height: 5), cornerRadius: 2),
-                             with: .color(color.opacity(row == 2 ? 0.85 : 0.52)))
+                let bounce = time == 0 ? 0 : sin(time * (cheering ? 9 : 1.8) + phase) * (cheering ? 2.0 : 0.35)
+                let x = size.width * (0.065 + Double(seat) * 0.0089)
+                let y = size.height * (0.008 + Double(row) * 0.013) + bounce
+                let pattern = (seat + row * 5 + row * seat % 7) % 10
+                let index = pattern < 5 ? (seat < 50 ? 0 : 1) : pattern < 8 ? 2 : 3
+                let r = (2.2 + Double(pattern % 3) * 0.32) * scale
+                people[index].addEllipse(in: CGRect(x: x - r, y: y, width: 2 * r, height: r * 2.2))
             }
+        }
+        let colors = [home, away, Color.white.opacity(0.6), Color(hex: "#F2C591").opacity(0.73)]
+        for i in people.indices {
+            context.fill(people[i], with: .color(colors[i].opacity(cheering ? 0.96 : 0.61)))
         }
     }
 
@@ -275,25 +386,45 @@ private struct MatchPitchPainter {
         for right in [false, true] {
             let ripple = moment.map { goal -> Double in
                 guard (goal.side == .home) == right else { return 0 }
-                return sin(goal.age * 28) * exp(-goal.age * 5) * 5
+                return sin(goal.age * 25) * exp(-goal.age * 4) * 6
             } ?? 0
-            let rect = CGRect(x: right ? field.maxX : field.minX - 24 * scale,
-                              y: field.midY - field.height * 0.105,
-                              width: 24 * scale, height: field.height * 0.21)
-            context.fill(Path(rect), with: .color(.white.opacity(0.12)))
-            var net = Path()
-            for column in 0...4 {
-                let x = rect.minX + Double(column) * rect.width / 4
-                net.move(to: CGPoint(x: x, y: rect.minY))
-                net.addQuadCurve(to: CGPoint(x: x, y: rect.maxY), control: CGPoint(x: x + ripple, y: rect.midY))
+            var net = context
+            net.translateBy(x: right ? field.maxX : field.minX, y: field.midY)
+            net.scaleBy(x: right ? 1 : -1, y: 1)
+            let w = field.width * 0.031
+            let h = field.height * 0.105
+            let lift = scale * 5
+            func knot(_ u: CGFloat, _ v: CGFloat) -> CGPoint {
+                CGPoint(x: u * (w + ripple * (1 - v * v)), y: h * v * (1 - u * 0.11) - lift * u)
             }
-            for row in 0...10 {
-                let y = rect.minY + Double(row) * rect.height / 10
-                net.move(to: CGPoint(x: rect.minX, y: y))
-                net.addLine(to: CGPoint(x: rect.maxX + ripple, y: y))
+            var outline = Path()
+            outline.addLines([knot(0, -1), knot(1, -1)])
+            outline.addQuadCurve(to: knot(1, 1), control: CGPoint(x: w + 2 * ripple, y: -lift))
+            outline.addLine(to: knot(0, 1))
+            outline.closeSubpath()
+            var shade = net
+            shade.translateBy(x: 1, y: scale * 6)
+            shade.fill(outline, with: .color(.black.opacity(0.26)))
+            net.fill(outline, with: .linearGradient(
+                Gradient(colors: [Color(hex: "#102F3C"), Color(hex: "#436974")]),
+                startPoint: .zero, endPoint: CGPoint(x: w, y: 0)))
+            var mesh = Path()
+            for column in 1..<5 {
+                let u = CGFloat(column) / 5
+                mesh.move(to: knot(u, -1))
+                mesh.addQuadCurve(to: knot(u, 1), control: CGPoint(x: (w + 2 * ripple) * u, y: -lift * u))
             }
-            context.stroke(net, with: .color(.white.opacity(0.28)), lineWidth: 0.8)
-            context.stroke(Path(rect), with: .color(.white.opacity(0.90)), lineWidth: 2.4)
+            for row in 1..<16 {
+                let v = CGFloat(row) / 8 - 1
+                mesh.move(to: knot(0, v))
+                mesh.addLine(to: knot(1, v))
+            }
+            net.stroke(mesh, with: .color(.white.opacity(0.36)), lineWidth: 0.8 * scale)
+            net.stroke(outline, with: .color(.white.opacity(0.74)), lineWidth: 1.6 * scale)
+            var posts = Path()
+            posts.addLines([knot(0.26, -1), knot(0, -1), knot(0, 1), knot(0.26, 1)])
+            net.stroke(posts, with: .color(.white),
+                       style: StrokeStyle(lineWidth: 3.2 * scale, lineCap: .round, lineJoin: .round))
         }
     }
 
@@ -301,11 +432,21 @@ private struct MatchPitchPainter {
                     frame: MatchPresentationFrame, kit: MatchKitStyle, time: Double, duration: Double,
                     beats: [MatchBeat], moment: MatchGoalMoment?, reduceMotion: Bool) {
         let pose = (player.side == .home ? frame.homeMotion : frame.awayMotion)[player.index]
-        let running = reduceMotion ? 0 : min(1, pose.speed / 0.07)
-        let heading = pose.heading
+        let approaching = isEndView && frame.beat.action.primaryPlayer == player && frame.beat.action.isShot
+        let running = reduceMotion ? 0 : approaching ? 1 - MatchMotionTimeline.smooth((frame.localProgress-0.22)/0.10) : min(1, pose.speed / 0.07)
+        let hero = moment?.scorer == player
+        let celebrates = moment?.side == player.side && (hero || player.index >= 6)
+        let delay = hero ? 0 : 0.20 + Double(10 - player.index) * 0.09
+        let age = max(0, (moment?.age ?? 0) - delay)
+        let fade = 1 - MatchMotionTimeline.smooth(((moment?.age ?? 0) - 1.85) / 0.52)
+        let cheer = celebrates ? (reduceMotion ? 1 : MatchMotionTimeline.smooth(age / 0.22) * fade) : 0
+        let glide = reduceMotion ? 0 : MatchMotionTimeline.smooth((age - 0.90) / 0.45)
+        let flight = min(1, age / (hero ? 0.73 : 0.52))
+        let leap = !reduceMotion && celebrates ? 4 * flight * (1 - flight) : 0
+        let baseHeading = forcedLook ?? (heroTime == nil ? pose.heading + angleOffset : Double.pi / 2)
+        let faceCrowd = atan2(cos(baseHeading), sin(baseHeading))
+        let heading = baseHeading + faceCrowd * cheer
         let forward = CGPoint(x: cos(heading), y: sin(heading))
-        let width = 0.72 + 0.28 * abs(sin(heading))
-        let active = frame.ballOwner == player
         let isKeeper = player.index == 0
         let seconds = max(0.1, (frame.beat.endProgress - frame.beat.startProgress) * duration)
         let contact = MatchMotionTimeline.contact(frame.beat.action)
@@ -321,10 +462,8 @@ private struct MatchPitchPainter {
             && frame.beat.action.primaryPlayer?.side != player.side && frame.beat.action.isShot
         let wallAge = (frame.localProgress - 0.29) * seconds
         let wallJump = inWall && wallAge > 0 && wallAge < 0.55 ? sin(wallAge / 0.55 * .pi) * 6 : 0
-        let celebrates = moment?.side == player.side && player.index >= 8
-        let celebrationAge = max(0, (moment?.age ?? 0) - Double(10 - player.index) * 0.13)
-        let celebrationJump = celebrates && celebrationAge < 0.7 ? sin(celebrationAge / 0.7 * .pi) * 5 : 0
-        let jump = reduceMotion ? 0 : max(wallJump, celebrationJump)
+        let height = hero ? (moment?.supported == true ? 12.0 : 10.0) : 4.0
+        let jump = reduceMotion ? 0 : max(wallJump, leap * height)
 
         // Carry the keeper's landing into the next beat instead of snapping upright.
         let recentShot = isKeeper ? beats.last(where: {
@@ -339,36 +478,117 @@ private struct MatchPitchPainter {
             let impactTime = (shot.startProgress + (shot.endProgress - shot.startProgress) * MatchPresentation.shotImpactProgress) * duration
             dive = MatchMotionTimeline.smooth((time - contactTime) / max(0.12, shotSeconds * 0.42))
                 * (1 - MatchMotionTimeline.smooth((time - impactTime - 0.18) / 0.85))
+            if isEndView && frame.beat.action.isShot {
+                dive = MatchMotionTimeline.smooth((frame.localProgress - 0.33) / 0.44)
+            }
             diveDirection = shot.ballEnd.y < 0.5 ? -1 : 1
         }
+        // A save ends at the gloves. Rotate towards the incoming shot and let
+        // the legs trail behind the shared contact point during the landing.
+        let saving = dive > 0 && recentShot?.action.shotOutcome == .saved
+        let active = frame.ballOwner == player && !saving
+        var angle = dive * diveDirection * 1.15
+        var offset = CGPoint(x: diveDirection * dive * 5, y: dive * 7 - jump)
+        if dive > 0, recentShot?.action.shotOutcome == .goal {
+            // A beaten keeper reaches back toward the post on their own side.
+            // The hands follow the corner, never the screen's left/right axis.
+            let towardGoal = -player.side.attackDirection
+            angle = towardGoal * (.pi / 2 + diveDirection * 0.48) * dive
+            offset.x = towardGoal * 6 * dive
+            offset.y = diveDirection * 4 * dive
+        }
+        if saving, let shot = recentShot {
+            let side = player.side.attackDirection
+            let tilt = (shot.ballEnd.y - 0.5) * 5
+            angle = side * (.pi / 2 + tilt) * dive
+            // Reach into the flight over the last quarter of the shot. Follow
+            // only the final touch length, then settle with the ball at impact.
+            let dx = (frame.ball.x - position.x) * field.width / scale
+            let dy = (frame.ball.y - position.y) * field.height / scale
+            let impact = MatchPresentation.shotImpactProgress
+            let reach = MatchMotionTimeline.smooth((frame.localProgress - impact + 0.25) / 0.25)
+            let grip = frame.beat.action.isShot ? reach * min(1, 14 / max(1, hypot(dx, dy))) : 0
+            offset.x = (dx * grip - 36 * sin(angle)) * dive
+            offset.y = (dy * grip - 2 + 36 * cos(angle) * dive) * dive
+        }
+        if isEndView && isKeeper && dive > 0, let shot = recentShot {
+            let side = shot.action.primaryPlayer?.side.attackDirection ?? 1
+            let direction = (shot.ballEnd.y >= 0.5 ? 1.0 : -1.0) * side
+            let centerShot = abs(shot.ballEnd.y - 0.5) < 0.02
+            let stretch = centerShot && !saving ? -direction : direction
+            angle = stretch * dive * 1.24
+            offset.x = saving ? -33 * sin(angle) : 3 * stretch * dive
+            offset.y = saving ? (33 * cos(angle) - 3) * dive : -2 * dive
+        }
         let skin = Color(hex: ["#E8B58C", "#B97850", "#815238", "#F2CCA7"][player.index % 4])
-        let shorts = Color(hex: "#183447")
+        let shorts = Color(hex: "#132B42")
+        let keeperColor = Color(hex: player.side == .home ? "#F64470" : "#8945D8")
         var ctx = context
         let center = point(position)
         ctx.translateBy(x: center.x, y: center.y)
         ctx.scaleBy(x: scale, y: scale)
         // Ground shadows and ownership cues do not bob with the torso.
-        ctx.fill(Path(ellipseIn: CGRect(x: -10 - dive * 4, y: -1, width: 21 + dive * 8, height: 6)),
+        var shadow = ctx
+        if dive > 0 {
+            shadow.translateBy(x: offset.x + 15 * sin(angle), y: offset.y - 15 * cos(angle) * dive)
+            shadow.rotate(by: .radians((angle - (angle > 0 ? 1 : -1) * .pi / 2) * dive))
+        }
+        shadow.fill(Path(ellipseIn: CGRect(x: -6 - dive * 8, y: -1, width: 22 + dive * 12, height: 8)),
+                 with: .color(.black.opacity(0.13 - jump * 0.01)))
+        shadow.fill(Path(ellipseIn: CGRect(x: -8 - dive * 4, y: -1, width: 17 + dive * 8, height: 5)),
                  with: .color(.black.opacity(0.20 - jump * 0.012)))
         if kit.requiresTeamOutline && !isKeeper {
             ctx.stroke(Path(ellipseIn: CGRect(x: -13, y: -3, width: 26, height: 10)),
                        with: .color(player.side == .home ? .white : Color(hex: "#FFC93C")),
                        style: StrokeStyle(lineWidth: 1.4, dash: player.side == .home ? [] : [2, 3]))
         }
-        if active || frame.beat.action.receiver == player || frame.beat.action.defender == player {
-            let color: Color = active ? .white : frame.beat.action.defender == player
+        let supporting = moment == nil && (frame.beat.action.receiver == player || frame.beat.action.defender == player)
+        if heroTime == nil && (active || (supporting && !broadcast)) {
+            let color: Color = active ? Color(hex: "#FFEA5F") : frame.beat.action.defender == player
                 ? Color(hex: "#FF7B3D") : Color(hex: "#FFC93C")
             ctx.stroke(Path(ellipseIn: CGRect(x: -14, y: -4, width: 28, height: 11)),
-                       with: .color(color.opacity(active ? 0.72 : 0.40)),
-                       style: StrokeStyle(lineWidth: active ? 1.6 : 1.1, dash: active ? [] : [2, 4]))
+                       with: .color(color.opacity(active ? 1 : 0.75)),
+                       style: StrokeStyle(lineWidth: active ? 2.1 : 1.4, dash: active ? [] : [2, 4]))
         }
-        ctx.translateBy(x: diveDirection * dive * 5, y: dive * 7 - jump)
-        ctx.rotate(by: .radians(dive * diveDirection * 1.15))
-        let bob = reduceMotion ? 0 : (1 - cos(pose.gaitPhase * 2)) * 0.45 * running * (1 - plant)
-        let lean = running * 1.8 + max(0, swing) * plant * 1.6
+        if active && heroTime == nil {
+            var pointer = Path()
+            pointer.addLines([CGPoint(x: -5, y: -42), CGPoint(x: 5, y: -42), CGPoint(x: 0, y: -36)])
+            pointer.closeSubpath()
+            ctx.stroke(pointer, with: .color(shorts), style: StrokeStyle(lineWidth: 2.4, lineJoin: .round))
+            ctx.fill(pointer, with: .color(Color(hex: "#FFEE63")))
+        }
+        ctx.translateBy(x: offset.x, y: offset.y)
+        ctx.rotate(by: .radians(angle))
+        if hero && heroTime == nil && !isEndView {
+            let size = 1 + 0.24 * cheer
+            ctx.scaleBy(x: size, y: size)
+            var star = Path()
+            for i in 0..<10 {
+                let theta = Double(i) * .pi / 5 - .pi / 2
+                let radius = i.isMultiple(of: 2) ? 7.5 : 3.7
+                let vertex = CGPoint(x: cos(theta) * radius, y: -42 + sin(theta) * radius)
+                if i == 0 { star.move(to: vertex) } else { star.addLine(to: vertex) }
+            }
+            star.closeSubpath()
+            ctx.stroke(star, with: .color(shorts.opacity(cheer)), style: StrokeStyle(lineWidth: 2.6, lineJoin: .round))
+            ctx.fill(star, with: .color(Color(hex: "#FFE55F").opacity(cheer)))
+        }
+        let courage = hero ? cheer : 0
+        let drive = running * (1 - plant) * (1 - dive) * (1 - leap)
+        let phase = heroTime.map { $0 * 11 } ?? (approaching ? 15 * (frame.localProgress / 0.26 - 1) : pose.gaitPhase)
+        let bob = (1 - cos(phase * 2)) * 0.48 * drive
+        let lean = (2.5 * drive + 1.5 * swing * plant) * (1 - courage)
+        let yaw = heading - 0.20 * drive * cos(phase)
+        let facing = CGPoint(x: cos(yaw), y: sin(yaw))
+        let width = 0.77 + 0.23 * abs(facing.y)
+        // Local coordinates: positive reach runs along the touch line or into
+        // depth, lateral separates the two shoulders and hips perpendicular to it.
         func bodyPoint(_ lateral: Double, _ height: Double, _ reach: Double = 0) -> CGPoint {
-            CGPoint(x: lateral * width + forward.x * (reach + lean),
-                    y: -height - bob + forward.y * reach * 0.65 + lateral * cos(heading) * 0.10)
+            let drift = lean * min(1, max(0, (height - 9) / 14))
+            let across = lateral * (1 - dive)
+            let x = -across * forward.y + forward.x * (reach + drift) + lateral * dive
+            let depth = across * forward.x + forward.y * (reach + drift)
+            return CGPoint(x: x, y: -height + depth * 0.48)
         }
         func stroke(_ points: [CGPoint], _ color: Color, _ lineWidth: Double) {
             var path = Path()
@@ -376,52 +596,110 @@ private struct MatchPitchPainter {
             ctx.stroke(path, with: .color(color),
                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
         }
-        // A swing foot lifts and comes forward; a planted foot travels backwards
-        // relative to the body. Knees and elbows bend instead of rigid pendulums.
-        let legs = [-1.0, 1.0].map { side -> (Double, CGPoint, CGPoint, CGPoint) in
-            let phase = pose.gaitPhase + (side < 0 ? 0 : .pi)
-            let gaitReach = -cos(phase) * 9.5 * running
-            let reach = side > 0 ? gaitReach * (1 - plant) + swing * 12 * plant
-                : gaitReach * (1 - plant)
-            let lift = max(0, sin(phase)) * 5 * running * (1 - plant)
-                + (side > 0 ? max(0, swing) * plant * 2 : 0)
-            let hip = bodyPoint(side * 3, 9)
-            let foot = CGPoint(x: side * 3.5 * width + forward.x * reach,
-                               y: forward.y * reach * 0.7 - lift)
-            let knee = CGPoint(x: (hip.x + foot.x) * 0.5 + forward.x * 1.5,
-                               y: (hip.y + foot.y) * 0.5 - 1.5 - lift * 0.3)
-            return (side, hip, knee, foot)
-        }.sorted { $0.3.y < $1.3.y }
-        for (_, hip, knee, foot) in legs {
-            stroke([hip, knee], skin, 3.4)
-            stroke([hip, CGPoint(x: hip.x + (knee.x - hip.x) * 0.35, y: hip.y + (knee.y - hip.y) * 0.35)], shorts, 4.2)
-            stroke([knee, foot], isKeeper ? Color(hex: "#FFD865") : kit.secondary, 2.7)
-            stroke([foot, CGPoint(x: foot.x + forward.x * 3, y: foot.y + forward.y * 1.8)], Color(hex: "#18252C"), 3.5)
+        func mix(_ a: CGPoint, _ b: CGPoint, _ t: Double) -> CGPoint {
+            CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+        }
+
+        // Model the knee as the forward intersection of two equal limb lengths.
+        // The heel folds early in recovery, then swings down into the next plant.
+        let farSide = forward.x >= 0 ? -1.0 : 1.0
+        let sock = isKeeper ? keeperColor : kit.secondary
+        let boot = Self.boots[player.index % Self.boots.count]
+        for side in [farSide, -farSide] {
+            let stride = phase + (side < 0 ? 0 : .pi)
+            let cycleReach = -cos(stride) * 8.4 * drive
+            let rest = side * 2.1 * (1 - running) * (1 - plant) * (1 - dive)
+            let strike = side > 0 ? swing * 11 * plant : -plant
+            let reach = cycleReach + rest + strike - side * leap * 4
+            let recovery = max(0, sin(stride + 0.32))
+            let kickLift = side > 0 ? plant * (swing < 0 ? -swing * 5 : swing * 3) : 0
+            let lift = recovery * recovery * 5.7 * drive + kickLift + leap * (side > 0 ? 5 : 1)
+            let hipHeight = 10 + bob
+            let drop = hipHeight - lift
+            let length = max(1, hypot(reach, drop))
+            let bend = sqrt(max(0, 6.1 * 6.1 - length * length * 0.25))
+            let kneeReach = reach * 0.5 + drop * bend / length
+            let kneeHeight = (hipHeight + lift) * 0.5 + reach * bend / length
+            let hip = bodyPoint(side * 2.8, hipHeight)
+            let knee = bodyPoint(side * 3.1, kneeHeight, kneeReach)
+            let foot = bodyPoint(side * 3.4, lift, reach)
+            var toe = bodyPoint(side * 3.4, lift - recovery * drive * 1.2, reach + 3.1)
+            toe.x -= side * forward.y * (0.82 + 0.65 * (1 - drive))
+            stroke([hip, knee], skin, 3.5)
+            stroke([hip, mix(hip, knee, 0.51)], shorts, 4.5)
+            stroke([mix(knee, foot, 0.14), foot], sock, 2.9)
+            if scale >= 1.85 {
+                stroke([mix(knee, foot, 0.14), mix(knee, foot, 0.25)], shorts.opacity(0.78), 3.0)
+                stroke([mix(knee, foot, 0.34), mix(knee, foot, 0.42)], .white.opacity(0.75), 2.97)
+                let sole = [CGPoint(x: foot.x, y: foot.y + 0.56), CGPoint(x: toe.x, y: toe.y + 0.56)]
+                stroke(sole, shorts, 3.53)
+            }
+            stroke([foot, toe], boot, 3.4)
+            if scale >= 1.85 {
+                let lace = mix(foot, toe, 0.37)
+                stroke([CGPoint(x: lace.x - 0.7, y: lace.y - 0.51),
+                        CGPoint(x: lace.x + 0.7, y: lace.y - 0.19)], shorts.opacity(0.75), 0.43)
+                stroke([CGPoint(x: toe.x - 0.73, y: toe.y), CGPoint(x: toe.x + 0.45, y: toe.y + 0.29)],
+                       .white.opacity(0.55), 0.34)
+            }
         }
 
         func arm(_ side: Double) {
-            let phase = pose.gaitPhase + (side < 0 ? .pi : 0)
-            let reach = -cos(phase) * 5 * running * (1 - plant) - side * plant * 3
-            let raised = celebrates ? MatchMotionTimeline.smooth(celebrationAge / 0.2) : dive
-            let shoulder = bodyPoint(side * 5.8, 19)
-            let elbow = bodyPoint(side * (8 + raised * 3), 14 + raised * 9, reach * 0.4)
-            let hand = bodyPoint(side * (7.5 + raised * 7), 11 + raised * 16, reach)
-            stroke([shoulder, elbow, hand], skin, 2.9)
-            stroke([shoulder, CGPoint(x: shoulder.x + (elbow.x - shoulder.x) * 0.60,
-                                     y: shoulder.y + (elbow.y - shoulder.y) * 0.60)],
-                   isKeeper ? Color(hex: "#FFC93C") : kit.sleeveColor, 4.4)
-            if isKeeper {
-                ctx.fill(Path(ellipseIn: CGRect(x: hand.x - 2.1, y: hand.y - 2.1, width: 4.2, height: 4.2)),
-                         with: .color(.white))
+            let counter = -side * cos(phase) * drive
+            let reach = counter * 5.3 - side * plant * 3
+            let shoulder = bodyPoint(side * 5.6, 19.5 + bob, counter * 1.4)
+            var elbow = bodyPoint(side * 7.8, 13.7 + bob + abs(counter) * 2, reach - 1.8)
+            var hand = bodyPoint(side * 8.2, 10.3 + bob + drive * 4.6 + counter * 3.2, reach + 3.5)
+            if dive > 0 {
+                elbow = mix(elbow, CGPoint(x: side * 11, y:  -23), dive)
+                hand = mix(hand, CGPoint(x: side * (saving ? 8.5 : 15), y: saving ? -34 : -28), dive)
+            } else if cheer > 0 {
+                // The scorer punches the air, then spreads both arms to glide.
+                let punch = hero && side < 0 ? 1 - glide : 0
+                let skyward = hero ? punch : (player.index >= 8 || side > 0 ? 0.65 : 0)
+                let reachOut = hero ? 18.5 : 15
+                elbow = mix(elbow, CGPoint(x: -side * (12 - skyward * 2), y: -20 - skyward * 6), cheer)
+                hand = mix(hand, CGPoint(x: -side * (reachOut - 9 * skyward), y: -20 - skyward * 13), cheer)
+            }
+            if scale >= 1.85 {
+                stroke([shoulder, elbow, hand], shorts.opacity(0.47), 3.15)
+            }
+            stroke([shoulder, elbow, hand], skin, 2.85)
+            stroke([shoulder, mix(shoulder, elbow, 0.57)], isKeeper ? keeperColor : kit.sleeveColor, 4.7)
+            if scale >= 1.85 {
+                stroke([mix(shoulder, elbow, 0.37), mix(shoulder, elbow, 0.43)],
+                       .black.opacity(0.11), 4.76)
+                let top = mix(elbow, hand, 0.75)
+                stroke([mix(elbow, hand, 0.68), top], .white.opacity(0.86), 3.06)
+                let inset = side > 0 ? -0.45 : 0.45
+                let shine = [CGPoint(x: elbow.x - 0.5, y: elbow.y - 0.42),
+                             CGPoint(x: top.x + inset, y: top.y - 0.36)]
+                stroke(shine, .white.opacity(0.20), 0.65)
+            }
+            if isKeeper || hero || scale >= 1.85 {
+                let r = isKeeper ? 2.2 : 1.86
+                let fist = Path(roundedRect: CGRect(x: hand.x - r, y: hand.y - r,
+                                                    width: 2 * r, height: 2 * r), cornerRadius: r * 0.78)
+                let material: Color = isKeeper ? .white : skin
+                ctx.fill(fist, with: .color(material))
+                if scale >= 1.85 {
+                    ctx.fill(fist, with: .linearGradient(Gradient(colors: [.white.opacity(0.22), .clear, .black.opacity(0.29)]),
+                                                         startPoint: CGPoint(x: hand.x, y: hand.y - r),
+                                                         endPoint: CGPoint(x: hand.x, y: hand.y + r)))
+                    let thumb = CGPoint(x: hand.x + side * r * 0.69, y: hand.y + 0.6)
+                    stroke([thumb, hand], .black.opacity(0.21), 1.75)
+                    stroke([thumb, hand], material, 1.4)
+                }
             }
         }
-        let farArm = cos(heading) > 0 ? -1.0 : 1.0
-        arm(farArm)
+        arm(farSide)
         var torso = ctx
-        let torsoOrigin = bodyPoint(0, 0)
+        let torsoOrigin = bodyPoint(0, 9.5 + bob)
         torso.translateBy(x: torsoOrigin.x, y: torsoOrigin.y)
-        torso.rotate(by: .radians(reduceMotion ? 0 : pose.turn * running * 0.06))
-        torso.scaleBy(x: width, y: 1)
+        let tilt = forward.x * lean / 14 + pose.turn * drive * 0.09 - courage * (1 - glide) * 0.16
+        torso.rotate(by: .radians(tilt))
+        torso.scaleBy(x: width * 1.08, y: 1)
+        torso.translateBy(x: 0, y: 9.5)
         let shirtRect = CGRect(x: -6.4, y: -22, width: 12.8, height: 13.5)
         let shirt = Path { p in
             p.move(to: CGPoint(x: -3, y: -22.5))
@@ -432,29 +710,190 @@ private struct MatchPitchPainter {
             p.addQuadCurve(to: CGPoint(x: 3, y: -22.5), control: CGPoint(x: 7, y: -22))
             p.closeSubpath()
         }
-        torso.fill(shirt, with: .color(isKeeper ? Color(hex: "#FFC93C") : kit.primary))
+        torso.fill(shirt, with: .color(isKeeper ? keeperColor : kit.primary))
         var cloth = torso
         cloth.clip(to: shirt)
         if !isKeeper { kit.drawPattern(in: &cloth, rect: shirtRect) }
-        cloth.fill(Path(CGRect(x: 3.5, y: -22, width: 4, height: 15)), with: .color(.black.opacity(0.13)))
-        torso.stroke(shirt, with: .color(.black.opacity(0.24)), lineWidth: 0.6)
+        if scale >= 1.85 {
+            cloth.fill(shirt, with: .linearGradient(
+                Gradient(colors: [shorts.opacity(0.22), .white.opacity(0.13), .clear, shorts.opacity(0.35)]),
+                startPoint: CGPoint(x: -6.5, y: -18), endPoint: CGPoint(x: 6.5, y: -17)))
+            var folds = Path()
+            folds.addLines([CGPoint(x: -5.7, y: -12.5), CGPoint(x: -1.5, y: -11),
+                            CGPoint(x: -5.7, y: -11.5)])
+            folds.move(to: CGPoint(x: 5.7, y: -14))
+            folds.addLine(to: CGPoint(x: 2, y: -11.7))
+            folds.addLine(to: CGPoint(x: 5.7, y: -12.7))
+            cloth.fill(folds, with: .color(shorts.opacity(0.20)))
+        } else {
+            cloth.fill(Path(CGRect(x: 3.5, y: -22, width: 4, height: 15)), with: .color(.black.opacity(0.13)))
+        }
+        torso.stroke(shirt, with: .color(shorts.opacity(0.62)), lineWidth: scale >= 1.85 ? 0.37 : 0.87)
         torso.fill(Path(roundedRect: CGRect(x: -5.8, y: -10, width: 11.6, height: 3.8), cornerRadius: 1.1),
                    with: .color(shorts))
-        torso.draw(Text("\(player.index + 1)").font(.system(size: sin(heading) < 0 ? 8.5 : 7.5, weight: .black, design: .rounded))
-            .foregroundColor(isKeeper ? Color(hex: "#172D37") : kit.ink), at: CGPoint(x: 0, y: -15.2))
-        arm(-farArm)
+        let ink = isKeeper ? Color.white : kit.ink
+        let front = max(0, min(1, (facing.y + 0.2) * 2.5))
+        let typeSize = (player.index >= 9 ? 8.5 : 9.6) - front * 2
+        let offsetX = facing.x * (front * 3 - 1.5)
+        if front > 0 {
+            var collar = Path()
+            collar.addLines([CGPoint(x: -2.7, y: -22), CGPoint(x: 0, y: -19.5), CGPoint(x: 2.7, y: -22)])
+            torso.stroke(collar, with: .color(ink.opacity(front * 0.85)), lineWidth: 0.9)
+            torso.fill(Path(roundedRect: CGRect(x: 2.3, y: -19.1, width: 2.1, height: 2.6), cornerRadius: 0.8),
+                       with: .color(ink.opacity(front * 0.82)))
+        }
+        torso.draw(Text("\(player.index + 1)").font(.system(size: typeSize, weight: .black, design: .rounded))
+            .foregroundColor(ink), at: CGPoint(x: offsetX, y: -15.4 + 1.1 * front))
+        arm(-farSide)
 
-        // Head/nose/hair disclose the facing direction even at rest.
-        let head = bodyPoint(cos(heading) * 1.1, 26.3, running * 0.4)
-        ctx.fill(Path(ellipseIn: CGRect(x: head.x - 3.7, y: head.y - 4.3, width: 7.4, height: 8.3)), with: .color(skin))
-        let hair = Color(hex: player.index.isMultiple(of: 3) ? "#674831" : "#28303A")
-        ctx.fill(Path(roundedRect: CGRect(x: head.x - 3.8, y: head.y - 4.6, width: 7.6,
-                                         height: sin(heading) < -0.25 ? 6.8 : 3.6), cornerRadius: 2.8), with: .color(hair))
-        if sin(heading) > -0.35 {
-            ctx.fill(Path(ellipseIn: CGRect(x: head.x + cos(heading) * 3.5 - 1, y: head.y - 0.8, width: 2.4, height: 2.6)),
-                     with: .color(skin))
+        let head = bodyPoint(0, 26.5 + bob, 0.7)
+        if scale >= 1.85 {
+            let base = bodyPoint(0, 20.95 + bob, 0.4)
+            stroke([base, head], skin, 3.4)
+            stroke([base, head], .black.opacity(0.21), 3.4)
+        }
+        var face = ctx
+        face.translateBy(x: head.x, y: head.y)
+        face.rotate(by: .radians(tilt * 0.35))
+        let hair = Self.hairColors[player.index % Self.hairColors.count]
+        let back = max(0, min(1, -forward.y * 1.6))
+        let look = forward.x
+        if scale >= 1.85 {
+            drawPortrait(in: &face, skin: skin, hair: hair, look: look, back: back,
+                         style: player.index % 3, smile: hero ? cheer : 0)
+            return
+        }
+        let skull = Path(ellipseIn: CGRect(x: -4.75, y: -4.9, width: 9.5, height: 10))
+        face.fill(skull, with: .color(skin))
+        face.stroke(skull, with: .color(.black.opacity(0.27)), lineWidth: 0.65)
+        // Side hair widens toward the back of the head as the face turns away.
+        let cut = player.index % 3
+        var hairline = Path()
+        hairline.move(to: CGPoint(x: -4.8, y: 1 + 2.6 * look + back * 2))
+        hairline.addCurve(to: CGPoint(x: 4.8, y: 1 - 2.6 * look + back * 2),
+                          control1: CGPoint(x: -7, y: cut == 1 ? -9 : -6.8),
+                          control2: CGPoint(x: 7, y: cut == 0 ? -9 : -6.8))
+        hairline.addQuadCurve(to: CGPoint(x: -4.8, y: 1 + 2.6 * look + back * 2),
+                              control: CGPoint(x: -look * 3.2, y: -5 + back * 12))
+        face.fill(hairline, with: .color(hair))
+        if cut == 1 {
+            face.fill(Path(ellipseIn: CGRect(x: -3.3, y: -6.2, width: 5.7, height: 3.5)), with: .color(hair))
+        }
+        if back < 0.95 {
+            let eye = Color(hex: "#241C22")
+            let nearEye = 1.5 + abs(look)
+            for side in [-1.0, 1.0] {
+                if side * look < -0.64 { continue }
+                let eyeX = side * nearEye + look * 0.35
+                face.fill(Path(ellipseIn: CGRect(x: eyeX - 0.65, y: -0.65, width: 1.3, height: 1.65)),
+                          with: .color(eye.opacity(1 - back)))
+            }
+            face.fill(Path(ellipseIn: CGRect(x: 4.35 * look - 0.9, y: 0.3, width: 1.8, height: 1.8)),
+                      with: .color(skin.opacity(1 - back)))
+            if hero {
+                var smile = Path()
+                smile.move(to: CGPoint(x: -1.8, y: 1.7))
+                smile.addQuadCurve(to: CGPoint(x: 1.8, y: 1.7), control: CGPoint(x: 0, y: 4))
+                face.stroke(smile, with: .color(eye), lineWidth: 0.9)
+            }
         }
     }
+
+    // Full facial detail is reserved for a close shot. The field-wide camera
+    // uses the same orientation with just a profile and two ink marks.
+    private func drawPortrait(in face: inout GraphicsContext, skin: Color, hair: Color,
+                              look: Double, back: Double, style: Int, smile: Double) {
+        let outline = Color(hex: "#2D1922")
+        func oval(_ x: Double, _ y: Double, _ rx: Double, _ ry: Double) -> Path {
+            Path(ellipseIn: CGRect(x: x - rx, y: y - ry, width: 2 * rx, height: 2 * ry))
+        }
+        func curve(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ color: Color, _ weight: Double) {
+            var arc = Path()
+            arc.move(to: a)
+            arc.addQuadCurve(to: c, control: b)
+            face.stroke(arc, with: .color(color), style: StrokeStyle(lineWidth: weight, lineCap: .round))
+        }
+        for sign in [-1.0, 1.0] {
+            let x = sign * 4.5
+            face.fill(oval(x, 0.75, 1.0, 1.27), with: .color(skin))
+            face.fill(oval(x, 0.82, 0.63, 0.76), with: .color(outline.opacity(0.29)))
+        }
+        let skull = Path(roundedRect: CGRect(x: -4.73, y: -5, width: 9.46, height: 10.15), cornerRadius: 4.3)
+        face.fill(skull, with: .color(skin))
+        face.fill(skull, with: .radialGradient(Gradient(colors: [.white.opacity(0.22), .clear, outline.opacity(0.35)]),
+                                            center: CGPoint(x: -1.7, y: -1.4), startRadius: 0, endRadius: 7.5))
+        face.stroke(skull, with: .color(outline.opacity(0.40)), lineWidth: 0.21)
+        if back < 1 {
+            let front = (1 - abs(look)) * (1 - back)
+            for sign in [-1.0, 1.0] {
+                let open = (1 - back) * min(1, max(0, (0.75 + sign * look) * 2))
+                guard open > 0 else { continue }
+                let x = sign * (1.87 + 0.28 * abs(look)) + look * 0.65
+                let y = 0.18 - 0.13 * smile
+                let iris = x + 0.2 * look - sign * 0.09
+                face.fill(oval(x + sign * 0.54, 1.58, 0.97, 0.47), with: .color(Color.red.opacity(open * 0.14)))
+                face.fill(oval(x, y, 1.08, 1.28), with: .color(.white.opacity(open)))
+                face.fill(oval(iris, y, 0.83, 1.14), with: .color(outline.opacity(open)))
+                face.fill(oval(iris, y - 0.1, 0.62, 0.85), with: .color(.black.opacity(0.73 * open)))
+                face.fill(oval(iris - 0.24, y - 0.49, 0.30, 0.32), with: .color(.white.opacity(open)))
+                face.fill(oval(iris + 0.31, y + 0.42, 0.13, 0.14), with: .color(.white.opacity(open * 0.75)))
+                curve(CGPoint(x: x - 0.85, y: -1.5 + 0.16 * sign), CGPoint(x: x, y: -2.1 - 0.4 * smile),
+                      CGPoint(x: x + 0.85, y: -1.52 - 0.16 * sign), hair.opacity(open), 0.37)
+            }
+            face.fill(oval(look * 4.42, 1.23, 0.76, 0.68), with: .color(skin.opacity(1 - back)))
+            let nose = look * 4.1
+            curve(CGPoint(x: nose - 0.52, y: 1.47), CGPoint(x: nose, y: 1.96),
+                  CGPoint(x: nose + 0.52, y: 1.47), outline.opacity(front * 0.53), 0.21)
+            var mouth = face
+            mouth.translateBy(x: look * 3.4, y: 2.22)
+            mouth.scaleBy(x: 0.43 + front * 0.57, y: 1)
+            if smile > 0.08 {
+                var lips = Path()
+                lips.move(to: CGPoint(x: -2.05, y: 0))
+                lips.addQuadCurve(to: CGPoint(x: 2.05, y: 0), control: CGPoint(x: 0, y: 0.39))
+                lips.addCurve(to: CGPoint(x: -2.05, y: 0), control1: CGPoint(x: 1.64, y: 2.44),
+                              control2: CGPoint(x: -1.64, y: 2.44))
+                mouth.scaleBy(x: 1, y: smile)
+                mouth.fill(lips, with: .color(outline))
+                mouth.clip(to: lips)
+                mouth.fill(oval(0, 1.85, 1.41, 0.7), with: .color(Color(hex: "#F87777")))
+                mouth.fill(oval(0, -0.21, 2.54, 0.97), with: .color(.white))
+            } else {
+                curve(CGPoint(x: 2.9 * look - 0.96, y: 2.51), CGPoint(x: 2.9 * look, y: 2.98),
+                      CGPoint(x: 2.9 * look + 0.96, y: 2.43), outline.opacity(0.83 * (1 - back)), 0.29)
+            }
+        }
+        // A taper at the temples and a raised forelock read consistently from
+        // both sides. The fringe moves down over the face as the head turns.
+        let left = 0.35 + look * 2.7 + back * 2.87
+        let right = 0.35 - look * 2.7 + back * 2.87
+        let crest = style == 0 ? -7.6 : -6.7
+        var cut = Path()
+        cut.move(to: CGPoint(x: -4.75, y: left))
+        cut.addCurve(to: CGPoint(x: 0, y: -5.7), control1: CGPoint(x: -6, y: -4.1),
+                     control2: CGPoint(x: -3.4, y: -6.3))
+        cut.addQuadCurve(to: CGPoint(x: 3.5, y: crest + 0.6), control: CGPoint(x: 2.7, y: -5.6))
+        cut.addQuadCurve(to: CGPoint(x: 3.3, y: -5.2), control: CGPoint(x: 3.8, y: -6))
+        cut.addCurve(to: CGPoint(x: 4.75, y: right), control1: CGPoint(x: 5, y: -5),
+                     control2: CGPoint(x: 5.35, y: -1.9))
+        cut.addCurve(to: CGPoint(x: -4.75, y: left), control1: CGPoint(x: 3.75, y: -4.9 + back * 10.4),
+                     control2: CGPoint(x: -3.24, y: -3.32 + back * 9.7))
+        face.fill(cut, with: .color(hair))
+        face.fill(cut, with: .linearGradient(Gradient(colors: [outline.opacity(0.4), .white.opacity(0.14), .clear, .black.opacity(0.43)]),
+                                          startPoint: CGPoint(x: -3, y: -7), endPoint: CGPoint(x: 2, y: 0)))
+        face.stroke(cut, with: .color(outline.opacity(0.46)), lineWidth: 0.19)
+        if style == 1 {
+            for i in 0..<5 {
+                let x = Double(i - 2) * 1.75
+                face.fill(oval(x, -5.43 + x * x * 0.11, 1.5, 1.32), with: .color(hair))
+            }
+        }
+        curve(CGPoint(x: -3.9, y: -3.47), CGPoint(x: -2.6, y: -5.61),
+              CGPoint(x: -0.3, y: -5.1), .white.opacity(0.24), 0.38)
+    }
+
+    private static let hairColors = ["#35241F", "#182133", "#4D2A21", "#201E24", "#825135"].map { Color(hex: $0) }
+    private static let boots = ["#152336", "#FF7349", "#19283B", "#152336", "#FFF4D5"].map { Color(hex: $0) }
 
     func drawBall(in context: inout GraphicsContext, frame: MatchPresentationFrame) {
         var ctx = context
@@ -473,17 +912,44 @@ private struct MatchPitchPainter {
         }
         let ground = point(frame.ball)
         let height = frame.ballHeight * 28 * scale
-        ctx.fill(Path(ellipseIn: CGRect(x: ground.x - 6 * scale, y: ground.y - 2 * scale,
-                                        width: 12 * scale, height: 6 * scale)),
-                 with: .color(.black.opacity(0.3 - frame.ballHeight * 0.12)))
+        let shadowWidth = scale * (13 + frame.ballHeight * 4)
+        ctx.fill(Path(ellipseIn: CGRect(x: ground.x - shadowWidth / 2 + height * 0.18, y: ground.y - scale,
+                                        width: shadowWidth, height: 6 * scale)),
+                 with: .color(.black.opacity(0.40 - frame.ballHeight * 0.21)))
         ctx.translateBy(x: ground.x, y: ground.y - height - 2 * scale)
         ctx.scaleBy(x: scale, y: scale)
-        ctx.rotate(by: .radians(frame.ballRotation))
-        let ball = Path(ellipseIn: CGRect(x: -5.5, y: -5.5, width: 11, height: 11))
+        let ball = Path(ellipseIn: CGRect(x: -6.3, y: -6.3, width: 12.6, height: 12.6))
+        let ink = Color(hex: "#102536")
+        ctx.stroke(ball, with: .color(Color(hex: "#FFEF8A").opacity(0.96)), lineWidth: 4)
         ctx.fill(ball, with: .color(.white))
-        ctx.stroke(ball, with: .color(Color(hex: "#16343B")), lineWidth: 1.1)
-        ctx.draw(Image(systemName: "soccerball").resizable(), in: CGRect(x: -5, y: -5, width: 10, height: 10))
+        ctx.stroke(ball, with: .color(ink), lineWidth: 1.5)
+        var panels = ctx
+        panels.rotate(by: .radians(frame.ballRotation))
+        panels.fill(Self.ballPanels, with: .color(ink))
+        ctx.fill(ball, with: .linearGradient(Gradient(colors: [.white.opacity(0.32), .clear, ink.opacity(0.21)]),
+                                           startPoint: CGPoint(x: -3, y: -5), endPoint: CGPoint(x: 3, y: 6)))
     }
+
+    // The sphere turns, but the light source stays fixed. A custom path keeps the
+    // panels legible in either appearance without resolving an SF Symbol per frame.
+    fileprivate static let ballPanels: Path = {
+        var path = Path()
+        for i in 0..<5 {
+            let a = Double(i) * 2 * .pi / 5 - .pi / 2
+            let point = CGPoint(x: 2.25 * cos(a), y: 2.25 * sin(a))
+            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        path.closeSubpath()
+        for i in 0..<5 {
+            let a = Double(i) * 2 * .pi / 5 - .pi / 2
+            path.move(to: CGPoint(x: 3.8 * cos(a), y: 3.8 * sin(a)))
+            path.addLine(to: CGPoint(x: 5.9 * cos(a - 0.36), y: 5.9 * sin(a - 0.36)))
+            path.addLine(to: CGPoint(x: 6.1 * cos(a), y: 6.1 * sin(a)))
+            path.addLine(to: CGPoint(x: 5.9 * cos(a + 0.36), y: 5.9 * sin(a + 0.36)))
+            path.closeSubpath()
+        }
+        return path
+    }()
 
     func drawCelebration(in context: inout GraphicsContext, moment: MatchGoalMoment, color: Color) {
         guard moment.age < 1.9 else { return }
@@ -500,5 +966,344 @@ private struct MatchPitchPainter {
             let colors = [color, .white, Color(hex: "#FFC93C")]
             ctx.fill(Path(CGRect(x: -3, y: -2, width: 6, height: 4)), with: .color(colors[index % 3]))
         }
+    }
+}
+
+/// Pinhole camera in pitch coordinates. Each player, the ball and the net
+/// are projected independently, including elevation, before depth sorting.
+private struct MatchBroadcast {
+    let frame: MatchPresentationFrame
+    let beats: [MatchBeat]
+    let time: Double
+    let duration: Double
+    let moment: MatchGoalMoment?
+    let home: MatchKitStyle
+    let away: MatchKitStyle
+
+    struct Camera {
+        var focus: Double
+        var base: Double
+        var lens: Double
+        var distance: Double
+        var pitch: Double
+        var end: Double
+        var pan: Double
+        func world(_ p: PitchPoint) -> (Double,Double) {
+            if end != 0 {
+                let depth = (end > 0 ? 1 - p.x : p.x) * 100
+                return ((p.y - 0.5) * 53 * end + depth * pan, depth)
+            }
+            return ((p.x - 0.5) * 105, (p.y - 0.5) * 68)
+        }
+        func scale(_ y: Double) -> Double { lens / max(0.12, 1 - y / distance) }
+        func project(_ x: Double, _ y: Double, _ z: Double = 0) -> CGPoint {
+            let k = scale(y)
+            return CGPoint(x: 540 + (x - focus) * k, y: base + (y * pitch - z) * k)
+        }
+        func point(_ p: PitchPoint, _ z: Double = 0) -> CGPoint {
+            let (x,y) = world(p)
+            return project(x,y,z)
+        }
+    }
+
+    private func camera() -> Camera {
+        let b: MatchBeat
+        if let m = moment, m.age < 0.53, let last = beats.last(where: {
+            $0.action.shotOutcome == .goal && $0.startProgress * duration <= time
+        }) { b = last } else { b = frame.beat }
+        let setup: Bool
+        if case .setPieceSetup = b.action { setup = true } else { setup = false }
+        if let kind = b.setPiece, (setup && frame.localProgress > 0.62 || b.action.isShot),
+           let taker = b.action.primaryPlayer {
+            let pen = kind == .penalty
+            let side = taker.side.attackDirection
+            let spot = b.ballStart
+            let yaw = pen ? 0.082 * side : -(spot.y - 0.5) * 1.55 * side
+            let advance = setup ? MatchMotionTimeline.smooth((frame.localProgress - 0.62) / 0.38) : 1
+            let flight = setup ? 0 : moment != nil ? 1 : MatchMotionTimeline.smooth((frame.localProgress - 0.24) / 0.65)
+            let lens = (pen ? 53.0 : 29.0) * (0.94 + advance * 0.06 + flight * 0.14)
+            return Camera(focus: (pen ? -0.35 : 0.2) * side, base: pen ? 260 : 224, lens: lens,
+                          distance: pen ? 27 : 62, pitch: pen ? 0.148 : 0.142, end: side, pan: yaw)
+        }
+        // A shutter longer than a pass filters the ball without delaying input.
+        var x = 0.0, y = 0.0, weight = 0.0
+        let anchor = min(time, time - (moment?.age ?? 0))
+        let index = b.id
+        for i in max(0,index-7)...min(beats.count-1,index+5) {
+            let beat = beats[i]
+            let from = beat.startProgress * duration, to = beat.endProgress * duration
+            if from > anchor + 2.6 || to < anchor - 2.6 { continue }
+            for step in 0..<5 {
+                let f = (Double(step) + 0.5) / 5
+                let t = from + (to - from) * f
+                let w = (to - from) * exp(-pow((t - anchor - 0.14) / 1.18, 2))
+                let point = beat.ballStart.interpolated(to: beat.ballEnd, progress: f)
+                x += point.x * w
+                y += point.y * w
+                weight += w
+            }
+        }
+        let cx = weight > 0 ? x / weight : frame.ball.x
+        let cy = weight > 0 ? y / weight : frame.ball.y
+        let target = 27.0 * tanh((cx - 0.5) * 4.4)
+        return Camera(focus: target, base: 309 - 178 * (cy - 0.5), lens: 13.8 + 1.7 * abs(cx - 0.5),
+                      distance: 157, pitch: 0.57, end: 0, pan: 0)
+    }
+
+    func draw(_ ctx: inout GraphicsContext, size: CGSize) {
+        ctx.scaleBy(x: size.width / 1080, y: size.height / 640)
+        let cam = camera()
+        if let m = moment, m.age > 0.46, m.age < 2.22,
+           frame.beat.action.isShot || frame.beat.action.isRestart {
+            celebration(&ctx, m)
+            return
+        }
+        let behind = cam.end != 0
+        let horizon = behind ? cam.base : cam.project(0,-34).y
+        stands(&ctx, bottom: horizon, close: behind, side: cam.end)
+        grass(&ctx, cam)
+        for sign in [-1.0, 1.0] where !behind || sign == cam.end {
+            net(&ctx, cam, sign)
+        }
+        var order = [(MatchPlayerRef,PitchPoint,Double)]()
+        for side in [MatchSide.home,.away] {
+            let positions = side == .home ? frame.homePositions : frame.awayPositions
+            for i in 0..<11 {
+                let ref = MatchPlayerRef(side: side, index: i)
+                let p = positions[i]
+                let depth = cam.world(p).1
+                if behind && depth > cam.distance * 0.68 { continue }
+                if behind && ref != frame.beat.action.primaryPlayer && depth > (frame.beat.setPiece == .penalty ? 17 : 31) { continue }
+                order.append((ref,p,depth))
+            }
+        }
+        order.sort { $0.2 < $1.2 }
+        for (ref,p,depth) in order {
+            var pt = cam.point(p)
+            var look: Double?
+            if behind {
+                let shooter = frame.beat.action.primaryPlayer
+                let pen = frame.beat.setPiece == .penalty
+                if ref == shooter && frame.beat.setPiece != nil {
+                    look = -.pi / 2
+                    let run = frame.beat.action.isShot ? MatchMotionTimeline.smooth(frame.localProgress / 0.26) : 0
+                    let foot = cam.point(frame.beat.ballStart)
+                    pt.x = foot.x - cam.end * ((pen ? 109.0 : 83.0) * (1 - run) + 17)
+                    pt.y = foot.y + (pen ? 142 : 100) * (1 - run) + 6
+                } else if ref.index == 0 {
+                    look = .pi / 2
+                    let side = frame.beat.ballEnd.y - 0.5
+                    let shot = frame.beat.action.isShot
+                    let flight = shot ? MatchMotionTimeline.smooth((frame.localProgress - 0.33) / 0.46) : 0
+                    let reach = MatchMotionTimeline.smooth((frame.localProgress-0.66)/0.12)
+                    let dest = cam.point(frame.beat.ballEnd.interpolated(to:frame.ball,progress:reach))
+                    let save = frame.beat.action.shotOutcome == .saved
+                    let wrongFoot = (side >= 0 ? -1.0 : 1.0) * cam.end
+                    let offset = save ? dest.x - 540 : (abs(side) < 0.02 ? wrongFoot*96 : (dest.x-540)*0.45)
+                    pt.x = 540 + offset * flight + 7 * sin(time*4) * (1-flight)
+                    pt.y = cam.base + 8 + (save ? dest.y - cam.base - 8 : 8) * flight
+                } else if !pen && (1...3).contains(ref.index) && ref.side != shooter?.side {
+                    let screen = cam.point(.init(x:frame.beat.ballStart.x + 0.105*cam.end,
+                                                y:0.5 + (frame.beat.ballStart.y-0.5)*0.65))
+                    pt.x = screen.x + Double(ref.index-2) * 41
+                    pt.y = screen.y
+                    look = .pi / 2
+                }
+            }
+            if pt.x < -120 || pt.x > 1200 || pt.y > 890 || pt.y < -30 { continue }
+            let k = cam.scale(behind && ref == frame.beat.action.primaryPlayer ? cam.world(frame.beat.ballStart).1 + 1 : depth)
+            let scale = behind ? (ref.index == 0 ? cam.lens * 0.061 : k * 0.053) : k * 0.092
+            let rect = CGRect(x:pt.x - p.x * k * 105,y:pt.y - p.y * k * 68,width:k * 105,height:k * 68)
+            var painter = MatchPitchPainter(field:rect,scale:scale)
+            painter.angleOffset = -cam.end * .pi / 2
+            painter.forcedLook = look
+            painter.isEndView = behind
+            painter.broadcast = true
+            painter.drawPlayer(in:&ctx,player:ref,point:p,frame:frame,kit:ref.side == .home ? home : away,
+                               time:time,duration:duration,beats:beats,moment:moment,reduceMotion:false)
+        }
+        ball(&ctx,cam)
+    }
+
+    private func stands(_ ctx: inout GraphicsContext, bottom: Double, close: Bool, side: Double) {
+        let navy = Color(hex:"#0B1B32")
+        let edge = max(0,bottom)
+        ctx.fill(Path(CGRect(x:0,y:0,width:1080,height:640)),with:.color(Color(hex:"#146042")))
+        guard edge > 0 else {return}
+        ctx.fill(Path(CGRect(x:0,y:0,width:1080,height:edge)),with:.linearGradient(
+            Gradient(colors:[navy,Color(hex:"#394769"),navy]),startPoint:.zero,endPoint:CGPoint(x:0,y:edge)))
+        let gap = close ? 12 : 8
+        var crowd = [Path](repeating: Path(), count: 6)
+        let t = time
+        for row in 0..<min(20,Int(edge/Double(gap))) {
+            for col in 0..<(1080/gap + 1) {
+                let h = (row * 367 + col * 127 + row * col * 33) % 137
+                let x = Double(col * gap) + Double(row%2) * 4 + Double(h%7) - 3
+                let wave = sin(x * 0.012 - t * 4)
+                let y = edge - (close ? 50 : 30) - Double(row * gap) - (wave + 1) * (moment == nil ? 1.2 : 5)
+                if y < -8 || h < 16 {continue}
+                let idx = (x > 540 ? 3 : 0) + h%3
+                crowd[idx].addEllipse(in:CGRect(x:x,y:y + Double(h%5),width:Double(gap)*0.67,height:Double(gap)*0.86))
+            }
+        }
+        let inks = [home.primary,home.secondary,Color.white,away.primary,away.secondary,Color.white]
+        for i in 0..<6 {ctx.fill(crowd[i],with:.color(inks[i].opacity(i%3 == 2 ? 0.34 : 0.7)))}
+        for n in 0..<3 {
+            let y = edge - Double(n) * 108 - (close ? 38 : 22)
+            ctx.fill(Path(CGRect(x:0,y:y,width:1080,height:n == 0 ? 40 : 14)),with:.color(navy))
+            ctx.fill(Path(CGRect(x:0,y:y,width:1080,height:2)),with:.color(.white.opacity(0.55)))
+            if n == 0 {
+                for i in 0..<6 {
+                    let x = Double(i)*190 + 60
+                    ctx.draw(Text(i%2 == 0 ? "★  COPA BASTI  ★" : "⚽  FÚTBOL  ⚽").font(.system(size:close ? 15 : 10,weight:.black,design:.rounded)).foregroundColor(i%2 == 0 ? .white : .yellow),at:CGPoint(x:x,y:y+(close ? 18:11)))
+                }
+            }
+        }
+        if close {
+            for x in [100.0,940.0] {
+                let pt = CGPoint(x:x,y:12)
+                ctx.fill(Path(ellipseIn:CGRect(x:x-180,y:-160,width:360,height:350)),with:.radialGradient(Gradient(colors:[.white.opacity(0.65),.clear]),center:pt,startRadius:0,endRadius:170))
+                for i in 0..<9 {ctx.fill(Path(CGRect(x:x-66+Double(i)*17,y:9,width:13,height:9)),with:.color(.white))}
+            }
+        }
+    }
+
+    private func grass(_ ctx: inout GraphicsContext, _ cam: Camera) {
+        func tile(_ x0: Double,_ x1: Double,_ y0: Double,_ y1: Double) -> Path {
+            Path { p in
+                p.addLines([cam.point(.init(x:x0,y:y0)),cam.point(.init(x:x0,y:y1)),
+                            cam.point(.init(x:x1,y:y1)),cam.point(.init(x:x1,y:y0))])
+                p.closeSubpath()
+            }
+        }
+        let behind = cam.end != 0
+        let pitch = tile(0,1,0,1)
+        ctx.fill(pitch,with:.linearGradient(Gradient(colors:[Color(hex:"#257849"),Color(hex:"#459F4C"),Color(hex:"#1A713D")]),startPoint:.zero,endPoint:CGPoint(x:20,y:690)))
+        for i in stride(from:0,to:16,by:2) {
+            ctx.fill(tile(Double(i)/16,Double(i+1)/16,0,1),with:.color(.white.opacity(0.068)))
+        }
+        var lines = pitch
+        lines.addPath(tile(0,0.5,0,1))
+        for s in [0.0,1.0] {
+            let d = 1-2*s
+            lines.addPath(tile(s,s+d*0.16,0.21,0.79))
+            lines.addPath(tile(s,s+d*0.055,0.365,0.635))
+            let spot = cam.point(PitchPoint(x:s+d*0.11,y:0.5))
+            ctx.fill(Path(ellipseIn:CGRect(x:spot.x-4,y:spot.y-2,width:8,height:4)),with:.color(.white))
+            for step in 0...28 {
+                let angle = (Double(step)/28-0.5)*1.88
+                let point = cam.point(PitchPoint(x:s+d*(0.11+0.085*cos(angle)),y:0.5+0.13*sin(angle)))
+                if step == 0 {lines.move(to:point)} else {lines.addLine(to:point)}
+            }
+        }
+        for i in 0...64 {
+            let a=Double(i)*Double.pi/32
+            let pt = cam.point(.init(x:0.5+0.087*cos(a),y:0.5+0.134*sin(a)))
+            if i == 0 {lines.move(to:pt)} else {lines.addLine(to:pt)}
+        }
+        ctx.stroke(lines,with:.color(.white.opacity(0.84)),lineWidth:behind ? 3.0 : 1.9)
+        ctx.fill(pitch,with:.radialGradient(Gradient(colors:[.clear,.black.opacity(0.14)]),center:CGPoint(x:540,y:270),startRadius:230,endRadius:660))
+    }
+
+    private func net(_ ctx: inout GraphicsContext, _ cam: Camera,_ sign: Double) {
+        let side = sign > 0 ? 1.0 : 0
+        let close = cam.end != 0
+        let age = moment?.age ?? 10
+        let pulse = age < 0.5 ? sin(age * .pi * 2) * exp(-age*3) : 0
+        func knot(_ u:Double,_ depth:Double,_ v:Double) -> CGPoint {
+            let height = (close ? 3.25 : 4.25) * v
+            let bend = (2.4 + pulse * (1-u*u) * 2) * depth
+            let p = PitchPoint(x:side+sign*bend/105,y:0.5+0.092*u)
+            if close {
+                let (x,y) = cam.world(p)
+                return cam.project(x+depth*0.8, y, height+depth*0.32)
+            }
+            return cam.point(p,height)
+        }
+        let a = knot(-1,0,0), b = knot(1,0,0)
+        guard max(a.x,b.x) > -100 && min(a.x,b.x) < 1180 else {return}
+        var back = Path()
+        back.addLines([knot(-1,1,0),knot(-1,1,1),knot(1,1,1),knot(1,1,0)])
+        back.closeSubpath()
+        ctx.fill(back,with:.color(Color(hex:"#102039").opacity(0.73)))
+        var mesh = Path(), posts = Path()
+        for i in 0...24 {
+            let u = Double(i)/12-1
+            mesh.addLines([knot(u,1,0),knot(u,1,1),knot(u,0,1)])
+        }
+        for row in 0...9 {
+            let v = Double(row)/9
+            mesh.addLines([knot(-1,0,v),knot(-1,1,v),knot(1,1,v),knot(1,0,v)])
+        }
+        ctx.stroke(mesh,with:.color(.white.opacity(0.47)),lineWidth:close ? 1.4 : 0.8)
+        posts.addLines([a,knot(-1,0,1),knot(1,0,1),b])
+        ctx.stroke(posts,with:.color(.black.opacity(0.17)),lineWidth:close ? 13 : 6)
+        ctx.stroke(posts,with:.color(.white),lineWidth:close ? 9 : 4)
+    }
+
+    private func ball(_ ctx: inout GraphicsContext,_ cam: Camera) {
+        let ground = cam.point(frame.ball)
+        let k = cam.scale(cam.world(frame.ball).1)
+        let r = min(18,max(7,k * (cam.end == 0 ? 0.54 : 0.205)))
+        // Keep high crosses clear of the enlarged player silhouettes.
+        let heightScale: Double
+        if case .cross = frame.beat.action { heightScale = 5.6 } else { heightScale = 3.8 }
+        let z = frame.ballHeight * heightScale
+        let aim = cam.point(frame.ball,z)
+        var g = ctx
+        g.opacity = frame.ballOpacity
+        g.fill(Path(ellipseIn:CGRect(x:ground.x-r,y:ground.y-2,width:r*2.4,height:r*0.73)),with:.color(.black.opacity(0.28)))
+        var last: CGPoint?
+        for (i,p) in frame.trail.enumerated() {
+            let v = cam.point(p,frame.trailHeights[i] * heightScale)
+            let to = CGPoint(x:v.x,y:v.y-r*0.65)
+            if let from = last {
+                var stroke = Path()
+                stroke.addLines([from,to])
+                g.stroke(stroke,with:.color(.white.opacity(0.28*Double(i)/Double(frame.trail.count))),lineWidth:r*0.56)
+            }
+            last=to
+        }
+        g.translateBy(x:aim.x,y:aim.y-r*0.65)
+        g.scaleBy(x:r/6.3,y:r/6.3)
+        let disk = Path(ellipseIn:CGRect(x:-6.3,y:-6.3,width:12.6,height:12.6))
+        g.stroke(disk,with:.color(.black.opacity(0.45)),lineWidth:2)
+        g.fill(disk,with:.color(.white))
+        var rot = g
+        rot.rotate(by:.radians(frame.ballRotation))
+        rot.fill(MatchPitchPainter.ballPanels,with:.color(Color(hex:"#112338")))
+        g.fill(disk,with:.linearGradient(Gradient(colors:[.clear,.black.opacity(0.32)]),startPoint:.zero,endPoint:CGPoint(x:4,y:5)))
+    }
+
+    private func celebration(_ ctx: inout GraphicsContext,_ m: MatchGoalMoment) {
+        let age = m.age-0.46
+        let color = m.side == .home ? home : away
+        stands(&ctx,bottom:338,close:true,side:0)
+        ctx.fill(Path(CGRect(x:0,y:338,width:1080,height:310)),with:.linearGradient(Gradient(colors:[Color(hex:"#4AA44F"),Color(hex:"#196E41")]),startPoint:CGPoint(x:0,y:338),endPoint:CGPoint(x:0,y:640)))
+        var stripe = Path()
+        stripe.addLines([CGPoint(x:0,y:400),CGPoint(x:1080,y:514)])
+        ctx.stroke(stripe,with:.color(.white.opacity(0.88)),lineWidth:8)
+        let f = MatchMotionTimeline.smooth(age/1.6)
+        for i in 0..<(m.supported ? 90 : 50) {
+            let t = age + Double(i%11)*0.1
+            let x = Double(i*137%1120)+30*sin(t*5+Double(i))
+            let y = (t*Double(190+i%94)).truncatingRemainder(dividingBy:660)
+            var paper = ctx
+            paper.translateBy(x:x,y:y)
+            paper.rotate(by:.radians(t*6+Double(i)))
+            paper.fill(Path(CGRect(x:0,y:0,width:7,height:12)),with:.color([color.primary,color.secondary,.yellow,.white][i%4]))
+        }
+        for i in [-1,1,0] {
+            let index = (m.scorer.index - 1 + 10 + i) % 10
+            let ref = i == 0 ? m.scorer : MatchPlayerRef(side:m.side,index:index+1)
+            let p = (m.side == .home ? frame.homePositions : frame.awayPositions)[ref.index]
+            let x = 540 + Double(i)*(330-145*f) + 18*sin(age*3)
+            let y = (i == 0 ? 515.0 : 455.0) + 40*f
+            var painter = MatchPitchPainter(field:CGRect(x:x-p.x,y:y-p.y,width:1,height:1),scale:(i == 0 ? 7.2 : 5.1)+f*1.45)
+            painter.heroTime = age + Double(i) * 0.13
+            painter.broadcast = true
+            painter.drawPlayer(in:&ctx,player:ref,point:p,frame:frame,kit:color,time:time,duration:duration,beats:beats,moment:m,reduceMotion:false)
+        }
+
     }
 }

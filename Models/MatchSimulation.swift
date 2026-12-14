@@ -351,17 +351,20 @@ private struct MatchTimelineBuilder<R: RandomNumberGenerator> {
     }
 
     mutating func build() -> [MatchBeat] {
-        addKickoff(side: .home)
-
-        // Establish play, lose it under pressure, then break in the other direction.
-        // These failed attacks are playable sequences, not a lead-in to every shot.
-        addPassSequence(side: .home, count: 2, destination: nil)
-        addRecovery(winner: .away, kind: .interception)
-        addRecovery(winner: .home, kind: .tackle)
+        // Let either side start and either flank open. Derive the variation from
+        // the draw we already have, keeping the result and the RNG stream intact.
         patterns = [.oneTwo, .wideCross].shuffled(using: &rng)
             + [.throughBall, .switchPlay, .dribble].shuffled(using: &rng)
+        let plans = shotPlans()
+        let side = plans.first?.side ?? .home
+        let route = result.chanceEvents.first?.minute ?? 0
+        addKickoff(side: side, route: route)
+        addThirdPlayerCombination(side: side, route: route)
+        let press = (route / 4).isMultiple(of: 2)
+        addRecovery(winner: side.opponent, kind: press ? .interception : .tackle)
+        addRecovery(winner: side, kind: press ? .tackle : .interception)
 
-        for (index, shot) in shotPlans().enumerated() {
+        for (index, shot) in plans.enumerated() {
             if possession != shot.side {
                 addRecovery(
                     winner: shot.side,
@@ -438,19 +441,35 @@ private struct MatchTimelineBuilder<R: RandomNumberGenerator> {
         }
     }
 
-    private mutating func addKickoff(side: MatchSide) {
+    private mutating func addKickoff(side: MatchSide, route: Int) {
         possession = side
-        let from = MatchPlayerRef(side: side, index: 5)
-        let to = MatchPlayerRef(side: side, index: 6)
-        let destination = PitchPoint(x: side == .home ? 0.54 : 0.46, y: 0.5)
-        setPosition(from, point: ball, home: &homePositions, away: &awayPositions)
-        addBeat(
-            action: .kickoff(from: from, to: to),
-            weight: 0.85,
-            ballEnd: destination,
-            possessionAfter: side
-        )
+        homePositions = MatchFormation.kickoffPositions(for: .home, taking: side)
+        awayPositions = MatchFormation.kickoffPositions(for: .away, taking: side)
+        let from = MatchPlayerRef(side: side, index: 9)
+        let top = route.isMultiple(of: 2)
+        let to = MatchPlayerRef(side: side, index: top ? 6 : 7)
+        let destination = ball.moved(x: -side.attackDirection * 0.065, y: top ? -0.115 : 0.115)
+        addBeat(action: .kickoff(from: from, to: to), weight: 0.85,
+                ballEnd: destination, possessionAfter: side)
         carrier = to
+    }
+
+    private mutating func addThirdPlayerCombination(side: MatchSide, route: Int) {
+        // The pivot receives a vertical pass. The third player has already
+        // accelerated into the adjacent lane when the pivot lays it off.
+        let top = carrier.index == 6
+        let wing = (route / 2).isMultiple(of: 2)
+        let pivot = MatchPlayerRef(side: side, index: wing ? (top ? 8 : 10) : 9)
+        let runner = MatchPlayerRef(side: side, index: wing ? 9 : 5)
+        let direction = side.attackDirection
+        let lateral = top ? -1.0 : 1.0
+        let target = position(of: pivot).moved(x: direction * 0.075, y: lateral * (wing ? -0.045 : 0.06))
+        let run = position(of: runner).moved(x: direction * 0.043, y: lateral * (wing ? 0.045 : -0.02))
+        addBeat(action: .pass(from: carrier, to: pivot), weight: 0.85,
+                ballEnd: target, possessionAfter: side, runs: [(runner, run)])
+        carrier = pivot
+        let space = position(of: runner).moved(x: direction * 0.055, y: lateral * (wing ? 0.05 : -0.035))
+        pass(to: runner, at: space, weight: 0.65)
     }
 
     private mutating func addPassSequence(side: MatchSide, count: Int, destination: PitchPoint?) {
@@ -543,9 +562,18 @@ private struct MatchTimelineBuilder<R: RandomNumberGenerator> {
             addCounterattack(side: side)
         }
 
-        if carrier.index < 5 || attackingDepth(ball, side: side) < 0.57 {
-            let outlet = attackingOutlet(on: side, toward: shotOrigin(for: shot))
-            pass(to: outlet, at: receivingPoint(for: outlet, toward: shotOrigin(for: shot)), weight: 0.85)
+        // At the byline, look back into the box for a teammate arriving
+        // face-on. A winger should rarely shoot parallel to the goal line.
+        let depth = attackingDepth(ball, side: side)
+        if carrier.index < 5 || depth < 0.65 || depth > 0.90 || abs(ball.y - 0.50) > 0.20 {
+            let zone = PitchPoint(x: side == .home ? 0.79 : 0.21, y: 0.50)
+            let outlet = (5...10).filter { $0 != carrier.index }
+                .map { MatchPlayerRef(side: side, index: $0) }
+                .min { MatchPitchLayout.visualDistance(position(of: $0), zone)
+                     < MatchPitchLayout.visualDistance(position(of: $1), zone) }
+            if let outlet {
+                pass(to: outlet, at: receivingPoint(for: outlet, toward: zone, lead: 0.082), weight: 0.85)
+            }
         }
         return carrier
     }
@@ -576,7 +604,8 @@ private struct MatchTimelineBuilder<R: RandomNumberGenerator> {
         playPattern = .counterattack
         addCarry(side: side, distance: 0.10)
         let receiver = attackingOutlet(on: side, toward: ball.moved(x: side.attackDirection * 0.20))
-        let target = position(of: receiver).moved(x: side.attackDirection * 0.065)
+        let depth = attackingDepth(position(of: receiver), side: side)
+        let target = position(of: receiver).moved(x: side.attackDirection * min(0.065, 0.76 - depth))
         pass(to: receiver, at: target, weight: 0.90)
     }
 
@@ -712,6 +741,16 @@ private struct MatchTimelineBuilder<R: RandomNumberGenerator> {
                 possessionAfter: shot.side
             )
             carrier = shooter
+        }
+
+        // A deep recovery can leave even the most advanced outlet near halfway.
+        // Carry diagonally into shooting range instead of shooting from our half.
+        let depth = attackingDepth(ball, side: shot.side)
+        if shot.setPiece == nil && depth < 0.60 {
+            let forward = ball.moved(x: shot.side.attackDirection * (0.65 - depth),
+                                     y: (0.5 - ball.y) * 0.35)
+            addBeat(action: .carry(player: shooter), weight: 0.80,
+                    ballEnd: forward, possessionAfter: shot.side)
         }
 
         let end = shotTarget(for: shot)
@@ -987,6 +1026,30 @@ private struct MatchTimelineBuilder<R: RandomNumberGenerator> {
         if taker.side == .away {
             points = points.map { PitchPoint(x: 1 - $0.x, y: $0.y) }
         }
+        // Use the nearest suitable players to form up. Avoid making a player
+        // run across the whole field when a teammate is already in that lane.
+        // Keep the keeper, taker and the three wall slots in their roles.
+        let start = side == .home ? homePositions : awayPositions
+        let indices = (1..<11).filter { !(attacking && $0 == taker.index) }
+        func cost(_ player: Int, _ point: PitchPoint) -> Double {
+            let d = MatchPitchLayout.visualDistance(start[player], point)
+            return d * d
+        }
+        for _ in indices {
+            var improved = false
+            for i in indices {
+                for j in indices where j > i {
+                    if !attacking && kind == .freeKick && (i <= 3) != (j <= 3) { continue }
+                    let current = cost(i, points[i]) + cost(j, points[j])
+                    let exchanged = cost(i, points[j]) + cost(j, points[i])
+                    if exchanged + 0.00001 < current {
+                        points.swapAt(i, j)
+                        improved = true
+                    }
+                }
+            }
+            if !improved { break }
+        }
         return points
     }
 
@@ -1126,7 +1189,6 @@ private struct MatchTimelineBuilder<R: RandomNumberGenerator> {
     private func shotTarget(for shot: ShotPlan) -> PitchPoint {
         let goalX = shot.side == .home ? 0.985 : 0.015
         let keeperX = shot.side == .home ? 0.94 : 0.06
-        let blockX = shot.side == .home ? 0.88 : 0.12
         let laneOffset = Double((Int(shot.minute) % 5) - 2) * 0.035
         switch shot.outcome {
         case .goal:
@@ -1137,18 +1199,23 @@ private struct MatchTimelineBuilder<R: RandomNumberGenerator> {
         case .wide:
             return PitchPoint(x: goalX, y: Int(shot.minute).isMultiple(of: 2) ? 0.27 : 0.73)
         case .blocked:
-            if shot.setPiece == .freeKick {
-                let defendingPositions = shot.side == .home ? awayPositions : homePositions
-                return defendingPositions[3]
-            }
-            return PitchPoint(x: blockX, y: 0.50 + laneOffset)
+            let blocker = position(of: MatchPlayerRef(side: shot.side.opponent, index: 3))
+            if shot.setPiece == .freeKick { return blocker }
+            // Meet the shot along its actual path. A fixed block spot could
+            // send the defender across the box or even behind the shooter.
+            let goal = PitchPoint(x: goalX, y: 0.50 + laneOffset)
+            let dx = goal.x - ball.x
+            let dy = (goal.y - ball.y) / MatchPitchLayout.aspectRatio
+            let dot = (blocker.x - ball.x) * dx + (blocker.y - ball.y) / MatchPitchLayout.aspectRatio * dy
+            let fraction = dot / max(0.00001, dx * dx + dy * dy)
+            return ball.interpolated(to: goal, progress: min(0.76, max(0.34, fraction)))
         }
     }
 
     private func normalizedBeats() -> [MatchBeat] {
         // Allocate screen time to the distance that actually has to be covered,
         // including a planted run-up. A long run cannot share a tiny pass slot.
-        let weights = drafts.map { draft -> Double in
+        var weights = drafts.map { draft -> Double in
             var travel = 0.0
             for side in [MatchSide.home, .away] {
                 let start = side == .home ? draft.homeStartPositions : draft.awayStartPositions
@@ -1176,9 +1243,16 @@ private struct MatchTimelineBuilder<R: RandomNumberGenerator> {
                     travel = max(travel, (MatchPitchLayout.visualDistance(start[index], end[index]) + detour) / window)
                 }
             }
-            let weight = max(0.72, draft.weight * 0.80, travel * 1.65 / 0.085)
-            if case .kickoff = draft.action { return weight * 1.25 }
-            return weight
+            return max(0.72, draft.weight * 0.80, travel * 1.65 / 0.085)
+        }
+        // Give the kickoff a little breathing room only when it fits the
+        // opening budget. Never shorten the running time required by a player.
+        if let firstShot = drafts.firstIndex(where: { $0.action.isShot }), firstShot > 0,
+           case .kickoff = drafts[0].action {
+            let padding = weights[0] * 0.25
+            if weights[..<firstShot].reduce(0, +) + padding < 0.30 * (weights.reduce(0, +) + padding) {
+                weights[0] += padding
+            }
         }
         let totalWeight = weights.reduce(0, +)
         guard totalWeight > 0 else { return [] }
@@ -1250,6 +1324,20 @@ private enum MatchFormation {
         PitchPoint(x: 0.78, y: 0.50),
         PitchPoint(x: 0.70, y: 0.79)
     ]
+
+    static func kickoffPositions(for side: MatchSide, taking: MatchSide) -> [PitchPoint] {
+        // Both teams behind halfway. The defending forwards leave the circle free.
+        var points = homeBase
+        points[8] = PitchPoint(x: 0.485, y: 0.21)
+        points[10] = PitchPoint(x: 0.485, y: 0.79)
+        if side == taking {
+            points[9] = .center
+        } else {
+            points[9] = PitchPoint(x: 0.405, y: 0.50)
+            points[5] = PitchPoint(x: 0.325, y: 0.50)
+        }
+        return side == .home ? points : points.map { PitchPoint(x: 1 - $0.x, y: $0.y) }
+    }
 
     static func positions(for side: MatchSide, possession: MatchSide, ball: PitchPoint) -> [PitchPoint] {
         let base = side == .home

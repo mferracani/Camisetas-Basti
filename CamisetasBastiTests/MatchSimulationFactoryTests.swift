@@ -2,6 +2,144 @@ import XCTest
 @testable import Camisetas_Basti
 
 final class MatchSimulationFactoryTests: XCTestCase {
+    func testBroadcastSetPiecesShareKickAndImpactWithAudioAndScore() throws {
+        let home = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_argentina"))
+        let away = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_brazil"))
+        var kinds = Set<MatchSetPiece>()
+        for seed in [0, 3, 21] {
+            var rng = SeededGenerator(seed: UInt64(seed))
+            let beats = MatchSimulationFactory.makeSimulation(home: home, away: away, rng: &rng).beats
+            let motion = MatchMotionTimeline(beats: beats)
+            for b in beats where b.setPiece != nil && b.action.isShot {
+                let kind = try XCTUnwrap(b.setPiece)
+                kinds.insert(kind)
+                let duration = MatchMotionTimeline.playbackDuration
+                let kick = try XCTUnwrap(MatchPresentation.releaseTime(b, duration: duration))
+                let hit = MatchPresentation.shotImpactProgress
+                XCTAssertEqual(MatchPresentation.shotClock(b, local: kick, duration: duration), 0.26, accuracy: 1e-8)
+                XCTAssertLessThanOrEqual((hit - kick) * duration * (b.endProgress-b.startProgress),
+                                         kind == .penalty ? 0.611 : 1.021)
+                var previous = 0.0
+                for i in 0...100 {
+                    let local = Double(i) / 100
+                    let clock = MatchPresentation.shotClock(b, local: local, duration: duration)
+                    XCTAssertGreaterThanOrEqual(clock, previous)
+                    previous = clock
+                }
+                let p = b.startProgress + hit * (b.endProgress - b.startProgress)
+                let f = try XCTUnwrap(MatchPresentation.frame(beats: beats, progress: p, motion: motion,
+                                                              duration: duration, broadcast: true))
+                XCTAssertEqual(f.localProgress, hit, accuracy: 1e-8)
+                if b.action.shotOutcome == .goal { XCTAssertTrue(f.ball.x > 1 || f.ball.x < 0) }
+            }
+        }
+        XCTAssertEqual(kinds, [.freeKick, .penalty])
+    }
+
+    func testBallStaysBelowTheNumberWhenPlayersRunUpfield() throws {
+        let beats = try presentationSimulation(seed: 31).beats
+        let motion = MatchMotionTimeline(beats: beats)
+        var checked = 0
+        for beat in beats {
+            for step in 1..<10 {
+                let progress = beat.startProgress + (beat.endProgress - beat.startProgress) * Double(step) / 10
+                let frame = try XCTUnwrap(MatchPresentation.frame(beats: beats, progress: progress, motion: motion))
+                guard let owner = frame.ballOwner else { continue }
+                let player = (owner.side == .home ? frame.homePositions : frame.awayPositions)[owner.index]
+                let offset = (frame.ball.y - player.y) / MatchPitchLayout.aspectRatio
+                XCTAssertGreaterThanOrEqual(offset, -0.001401)
+                checked += 1
+            }
+        }
+        XCTAssertGreaterThan(checked, 50)
+    }
+
+    func testBlocksInterceptTheShotAheadOfTheShooter() throws {
+        var checked = 0
+        for seed in 0..<32 {
+            let beats = try presentationSimulation(seed: UInt64(seed)).beats
+            for beat in beats where beat.setPiece == nil && beat.action.shotOutcome == .blocked {
+                let direction = beat.possessionBefore.attackDirection
+                XCTAssertGreaterThan((beat.ballEnd.x - beat.ballStart.x) * direction, 0.02)
+                let blocker = try XCTUnwrap(beat.action.endingBallOwner)
+                let end = blocker.side == .home ? beat.homeEndPositions : beat.awayEndPositions
+                XCTAssertEqual(end[blocker.index], beat.ballEnd)
+                checked += 1
+            }
+        }
+        XCTAssertGreaterThan(checked, 10)
+    }
+
+    func testKickoffsUseBothFlanksAndStartInTheCorrectHalf() throws {
+        var openings = Set<[Int]>()
+        var sides = Set<MatchSide>()
+        for seed in 0..<32 {
+            let beats = try presentationSimulation(seed: UInt64(seed)).beats
+            let kickoff = try XCTUnwrap(beats.first)
+            let taking = kickoff.possessionBefore
+            sides.insert(taking)
+            openings.insert(beats.prefix(3).compactMap { $0.action.receiver?.index })
+            XCTAssertEqual(kickoff.ballStart, .center)
+            for side in [MatchSide.home, .away] {
+                let positions = side == .home ? kickoff.homeStartPositions : kickoff.awayStartPositions
+                for point in positions {
+                    XCTAssertLessThanOrEqual((point.x - 0.5) * side.attackDirection, 0)
+                    if side != taking {
+                        XCTAssertGreaterThanOrEqual(MatchPitchLayout.visualDistance(point, .center), 0.087)
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(sides, [.home, .away])
+        XCTAssertGreaterThanOrEqual(openings.count, 4)
+    }
+
+    func testThirdPlayerAcceleratesBeforeTheLayoffAndReceivesFacingGoal() throws {
+        for seed in 0..<12 {
+            let beats = try presentationSimulation(seed: UInt64(seed)).beats
+            let vertical = try XCTUnwrap(beats.dropFirst().first)
+            let layoff = try XCTUnwrap(beats.dropFirst(2).first)
+            guard case let .pass(passer, pivot) = vertical.action,
+                  case let .pass(second, runner) = layoff.action else {
+                XCTFail("The opening needs two consecutive passes")
+                continue
+            }
+            XCTAssertEqual(pivot, second)
+            XCTAssertNotEqual(passer, runner)
+            let direction = runner.side.attackDirection
+            XCTAssertGreaterThan((vertical.ballEnd.x - vertical.ballStart.x) * direction, 0.10)
+            let motion = MatchMotionTimeline(beats: beats)
+            let start = motion.positions(beatIndex: vertical.id, side: runner.side, local: 0)[runner.index]
+            let early = motion.positions(beatIndex: vertical.id, side: runner.side, local: 0.8)[runner.index]
+            XCTAssertGreaterThan((early.x - start.x) * direction, 0.02)
+            XCTAssertGreaterThan((layoff.ballEnd.x - early.x) * direction, 0.04)
+            let reception = motion.player(runner, beatIndex: layoff.id, local: 0.84,
+                                          duration: MatchMotionTimeline.playbackDuration)
+            XCTAssertGreaterThan(cos(reception.heading) * direction, 0.5)
+        }
+    }
+
+    func testWideAttacksFindAPlayerInFrontOfGoalInsteadOfShootingDownTheByline() throws {
+        var attempted = 0, cutbacks = 0, extremeAngles = 0
+        for seed in 0..<32 {
+            let beats = try presentationSimulation(seed: UInt64(seed)).beats
+            for (buildUp, shot) in zip(beats, beats.dropFirst()) where shot.action.isShot && shot.setPiece == nil {
+                attempted += 1
+                let direction = shot.possessionBefore.attackDirection
+                let depth = 0.5 + (shot.ballStart.x - 0.5) * direction
+                XCTAssertGreaterThanOrEqual(depth, 0.60 - 0.000001)
+                if depth > 0.90 || abs(shot.ballStart.y - 0.5) > 0.21 { extremeAngles += 1 }
+                if buildUp.action.isPass,
+                   (buildUp.ballStart.x - buildUp.ballEnd.x) * direction > 0.045,
+                   abs(buildUp.ballStart.y - 0.5) - abs(shot.ballStart.y - 0.5) > 0.10 {
+                    cutbacks += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(cutbacks, 20)
+        XCTAssertLessThan(extremeAngles * 10, attempted)
+    }
+
     func testMatchesVaryTheirAttackingPatternsAndWinAndLoseDuels() throws {
         var openings = Set<String>()
         var throughPasses = 0, switches = 0, retainedDuels = 0, lostDuels = 0
@@ -248,6 +386,15 @@ final class MatchSimulationFactoryTests: XCTestCase {
             XCTAssertEqual(recoverySides, Set([.home, .away]))
             XCTAssertTrue(shotOutcomes.isSuperset(of: [.wide, .saved, .blocked]))
         }
+    }
+
+    func testKickoffPaddingDoesNotDelayFirstChancePastOpeningBudget() throws {
+        let home = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_argentina"))
+        let away = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_brazil"))
+        var rng = SeededGenerator(seed: 382)
+        let simulation = MatchSimulationFactory.makeSimulation(home: home, away: away, rng: &rng)
+        let shot = try XCTUnwrap(simulation.beats.first { $0.action.isShot })
+        XCTAssertLessThanOrEqual(shot.startProgress, 0.30)
     }
 
     func testEveryMatchReachesAFirstShotWithinTheOpeningThirtyPercent() throws {

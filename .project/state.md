@@ -1,12 +1,23 @@
 # Project State
 
 ## Fase actual
-dynamic-match-play-verified-local
+match-play-candidate
 
 ## Gate status
 - [x] Gate 1: PRD aprobado
 - [x] Gate 2: UX aprobado
 - [x] Gate 3: Build completo
+
+## Candidato de partido · 14 de diciembre de 2026
+
+Base 6837138. El pedido de ampliar el juego se trabajó sobre la simulación de partido. Se conservan las decisiones vigentes sobre equipos, resultado y duración. Como ampliación de la UX anterior se propone pausa y repetición local. Falta validar la interacción en iPad antes de darla por aprobada o distribuirla.
+
+- Producto y UX. El partido sigue solo. PAUSA detiene la reproducción y SEGUIR la retoma. OTRA VEZ repite hasta seis segundos dentro de la fase actual. VOLVER restaura el momento y la pausa previa. El minuto y el marcador oficiales se mantienen durante la repetición.
+- Datos y SwiftUI. Se conserva la generación del resultado. Se modifican las combinaciones de salida, los apoyos, los bloqueos y las posiciones de remate. Los arqueros, el césped, la red y los indicadores se dibujan en el Canvas existente. Se utiliza el mismo reloj, sin almacenamiento adicional.
+- Presentación. Se ajustaron desmarques, trayectorias y recepción de pases. La cámara sigue la jugada, pasa detrás del ejecutante en penales y tiros libres y se acerca al goleador en el festejo. La tanda tiene su propia vista. El audio sintetizado sigue los tiempos de contacto y remate. Movimiento reducido mantiene una vista general.
+- Privacidad. Revisión del cambio sin nuevas dependencias, permisos, red, cuentas, analítica ni datos personales. El estado de la repetición es efímero.
+- QA. Comparación determinista de 1.000 semillas ante Brasil y 1.000 ante Curazao. En las 2.000 se conservaron marcador, ganador, definición por penales, eventos y siguiente valor del generador. Pasaron 55 pruebas de simulación y catálogo en un paquete de prueba de macOS. Verificación de tipos Swift 6 con SDK de simulador. Evaluación visual a ciegas por fotogramas. Sigue habiendo superposiciones puntuales entre rivales.
+- Siguiente paso de QA. Ejecutar en iPad el XCUITest de repetición, probar VoiceOver, movimiento reducido, penales, segundo plano y reanudación. Medir cuadros por segundo y comprobar que el cuadro del torneo avanza una sola vez. Comprobar audio y sincronización en dispositivo. Sin distribución ni firma.
 
 ## Decisiones tomadas
 - Iteración posterior a la prueba de Mati: movimiento individual aceptado; se implementaron paredes, pases al espacio, cambios de frente, gambetas, intercepciones reales, quites y contraataques con apoyos. Los jugadores se desmarcan, dan amplitud, presionan y cubren con roles distintos. Rama `codex/feat-dynamic-match-play`, base `3f6b0d8`, sin commit/publicación nueva. Gates reutilizados dentro del mismo flujo; cámara, kits, duración, resultados y persistencia conservados. Verificación final: 81 unitarios, seis XCUITests y build Release correctos; velocidad y continuidad de posiciones reales, video normal de Simulator y partido completo con resultado guardado. Evidencia y límites: `.project/match-dynamic-play-2026-09-07.md`.

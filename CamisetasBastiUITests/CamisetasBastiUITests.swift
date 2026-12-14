@@ -403,3 +403,32 @@ final class CamisetasBastiUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(jugadorButton.frame.height, 80)
     }
 }
+
+extension CamisetasBastiUITests {
+    @MainActor
+    func testReplayFromPauseKeepsOfficialTimeAndRestoresPause() {
+        app.terminate()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launchArguments = ["--match-preview"]
+        app.launchEnvironment = ["MATCH_PREVIEW_PROGRESS": "0.35"]
+        app.launch()
+        let event = app.descendants(matching: .any).matching(identifier: "match.event").firstMatch
+        let pause = app.buttons["match.pause"]
+        let replay = app.buttons["match.replay"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 10))
+        pause.tap()
+        XCTAssertTrue(event.label.contains("En pausa."), event.label)
+        let paused = event.label
+        let official = String(paused.prefix { $0 != "." })
+        replay.tap()
+        XCTAssertTrue(event.label.contains("Repetición."), event.label)
+        XCTAssertTrue(event.label.hasPrefix(official + "."))
+        replay.tap()
+        XCTAssertEqual(event.label, paused)
+        replay.tap()
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", paused), object: event)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 12), .completed)
+        pause.tap()
+        XCTAssertFalse(event.label.contains("En pausa."))
+    }
+}
