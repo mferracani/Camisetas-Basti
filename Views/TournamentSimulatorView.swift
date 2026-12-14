@@ -5,6 +5,8 @@ struct TournamentSimulatorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedCountryId = "wc26"
     @State private var bracket = TournamentBracket.empty
+    @State private var shortLeague: ShortLeague?
+    @State private var pickingLeagueClub = false
     @State private var mode: TournamentPlayMode = .manual
     @State private var activeSimulation: MatchSimulationContext?
     @State private var wcScores: [String: FixtureScore] = [:]
@@ -45,14 +47,28 @@ struct TournamentSimulatorView: View {
                         }
 
                         TournamentModePicker(mode: $mode)
+                            .textCase(shortLeague == nil ? nil : .uppercase)
 
                         Button {
                             SoundManager.shared.playTap()
-                            if isWorldCup { simulateAllWC() } else { generateBracket() }
+                            if isWorldCup { simulateAllWC() }
+                            else if shortLeague != nil { pickingLeagueClub = true }
+                            else { generateBracket() }
                         } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: isWorldCup ? "dice.fill" : "shuffle")
-                                Text(isWorldCup ? "SIMULAR TODO" : "ARMAR LLAVES")
+                                if let league = shortLeague {
+                                    Image(systemName: "heart.fill")
+                                    if let id = league.favorite,
+                                       let club = CAMI_DATA.team(countryId: selectedCountryId, teamId: id) {
+                                        CrestView(crest: club.crest, size: 34)
+                                        Text(club.short.uppercased())
+                                    } else {
+                                        Text("MI EQUIPO")
+                                    }
+                                } else {
+                                    Image(systemName: isWorldCup ? "dice.fill" : "shuffle")
+                                    Text(isWorldCup ? "SIMULAR TODO" : "ARMAR LLAVES")
+                                }
                             }
                             .font(.custom("Nunito-Black", size: 18))
                             .foregroundColor(.white)
@@ -63,6 +79,8 @@ struct TournamentSimulatorView: View {
                             .shadow(color: Color.black.opacity(0.18), radius: 10, x: 0, y: 6)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier(isWorldCup ? "tournament.simulateAll" :
+                            (shortLeague == nil ? "tournament.drawCup" : "league.pickClub"))
                     }
                     .frame(maxWidth: 1120)
 
@@ -81,6 +99,10 @@ struct TournamentSimulatorView: View {
                             }
                         )
                         .frame(maxWidth: 1220, maxHeight: .infinity)
+                    } else if let league = Binding($shortLeague) {
+                        ShortLeagueBoard(league: league, pickingClub: $pickingLeagueClub, mode: mode)
+                            .id(selectedCountryId)
+                            .frame(maxWidth: 1120, maxHeight: .infinity)
                     } else {
                         TournamentBracketBoard(
                             bracket: $bracket,
@@ -148,10 +170,10 @@ struct TournamentSimulatorView: View {
             }
             Spacer()
             VStack(spacing: 2) {
-                Text("SIMULAR TORNEO")
+                Text(shortLeague == nil ? "SIMULAR TORNEO" : "LIGA CORTA")
                     .font(.custom("Nunito-Black", size: min(width * 0.034, 42)))
                     .foregroundColor(.white)
-                Text(mode.subtitle)
+                Text(shortLeague != nil && mode == .manual ? "TOCÁ UN ESCUDO O ELEGÍ EMPATE" : mode.subtitle)
                     .font(.custom("Nunito-Black", size: 14))
                     .foregroundColor(.white.opacity(0.62))
             }
@@ -184,9 +206,32 @@ struct TournamentSimulatorView: View {
                     .accessibilityLabel(isWorldCupRandomized ? "Volver al fixture real" : "Limpiar resultados")
                 }
             } else {
-                Circle().fill(Color.clear).frame(width: 64, height: 64)
+                HStack(spacing: 4) {
+                    formatButton(league: false)
+                    formatButton(league: true)
+                }
+                .padding(4)
+                .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
             }
         }
+    }
+
+    private func formatButton(league: Bool) -> some View {
+        let selected = (shortLeague != nil) == league
+        return Button {
+            guard !selected else { return }
+            SoundManager.shared.playTap()
+            shortLeague = league ? ShortLeague.load(countryID: selectedCountryId) : nil
+        } label: {
+            Label(league ? "LIGA" : "COPA", systemImage: league ? "list.number" : "trophy.fill")
+                .font(.custom("Nunito-Black", size: 16))
+                .frame(minWidth: 94, minHeight: 56)
+                .foregroundColor(selected ? Color(hex: "#20323F") : .white)
+                .background(selected ? Color.white : Color.clear, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(league ? "tournament.league" : "tournament.cup")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func generateBracket() {
@@ -202,6 +247,9 @@ struct TournamentSimulatorView: View {
     // MARK: - World Cup
 
     private func onTournamentChange() {
+        if shortLeague != nil {
+            shortLeague = isWorldCup ? nil : ShortLeague.load(countryID: selectedCountryId)
+        }
         if isWorldCup {
             wcScores.removeAll()
         } else {
@@ -286,6 +334,583 @@ struct TournamentSimulatorView: View {
         if let champion = worldCup.champion(scores: newScores) {
             wcCover = .champion(team: worldCupTeam(for: champion), flag: champion.flag)
         }
+    }
+}
+
+// MARK: - Short domestic seasons
+
+/// One round robin per division. Store IDs and scores only, never a copy of
+/// the kit catalogue or the elimination bracket.
+struct ShortLeague: Codable, Equatable {
+    struct Game: Identifiable, Equatable {
+        let season: Int
+        let division: Int
+        let day: Int
+        let home: String
+        let away: String
+        var id: String { "\(season).\(division).\(day).\(home).\(away)" }
+    }
+
+    struct Score: Codable, Equatable {
+        let home: Int
+        let away: Int
+    }
+
+    struct Row: Identifiable {
+        let id: String
+        let drawOrder: Int
+        var played = 0
+        var points = 0
+        var goals = 0
+        var difference = 0
+
+        mutating func add(_ scored: Int, against conceded: Int) {
+            played += 1
+            goals += scored
+            difference += scored - conceded
+            points += scored == conceded ? 1 : (scored > conceded ? 3 : 0)
+        }
+    }
+
+    let countryID: String
+    private(set) var divisions: [[String]]
+    private(set) var season = 1
+    private(set) var results: [String: Score] = [:]
+    private(set) var favorite: String?
+
+    init(countryID: String, drawnIDs: [String]) {
+        self.countryID = countryID
+        let count = max(1, (drawnIDs.count + 5) / 6)
+        var groups = Array(repeating: [String](), count: count)
+        for (i, id) in drawnIDs.enumerated() { groups[i % count].append(id) }
+        divisions = groups
+    }
+
+    var favoriteDivision: Int? {
+        guard let favorite else { return nil }
+        return divisions.firstIndex { $0.contains(favorite) }
+    }
+
+    mutating func follow(_ team: String) {
+        if divisions.contains(where: { $0.contains(team) }) { favorite = team }
+    }
+
+    var dayCount: Int {
+        divisions.map { $0.count - ($0.count.isMultiple(of: 2) ? 1 : 0) }.max() ?? 0
+    }
+
+    /// Circle method. In an odd division the missing opponent is the bye.
+    func games(on day: Int, in division: Int) -> [Game] {
+        guard divisions.indices.contains(division), day >= 0 else { return [] }
+        var seats = divisions[division].map(Optional.some)
+        if !seats.count.isMultiple(of: 2) { seats.insert(nil, at: 0) }
+        guard day < seats.count - 1 else { return [] }
+        for _ in 0..<day {
+            let last = seats.removeLast()
+            seats.insert(last, at: 1)
+        }
+        return (0..<(seats.count / 2)).compactMap { slot in
+            guard let a = seats[slot], let b = seats[seats.count - 1 - slot] else { return nil }
+            // Alternate the fixed team's home dates. With an odd number of
+            // clubs the fixed slot is the bye, so every club hosts twice.
+            let reverse = (slot == 0 ? day : slot).isMultiple(of: 2)
+            return Game(season: season, division: division, day: day,
+                        home: reverse ? b : a, away: reverse ? a : b)
+        }
+    }
+
+    private func games(on day: Int) -> [Game] {
+        divisions.indices.flatMap { games(on: day, in: $0) }
+    }
+
+    var currentDay: Int {
+        (0..<dayCount).first { day in
+            games(on: day).contains { results[$0.id] == nil }
+        } ?? dayCount
+    }
+
+    var finished: Bool { currentDay == dayCount }
+
+    @discardableResult
+    mutating func record(_ game: Game, home: Int, away: Int) -> Bool {
+        guard game.day == currentDay, results[game.id] == nil,
+              (0...99).contains(home), (0...99).contains(away),
+              games(on: game.day, in: game.division).contains(game) else { return false }
+        results[game.id] = Score(home: home, away: away)
+        return true
+    }
+
+    mutating func completeDay() {
+        let day = currentDay
+        for game in games(on: day) where results[game.id] == nil {
+            guard let home = CAMI_DATA.team(countryId: countryID, teamId: game.home),
+                  let away = CAMI_DATA.team(countryId: countryID, teamId: game.away) else { continue }
+            let result = MatchSimulationFactory.makeResult(home: home, away: away)
+            // Draws are final in the table. Ignore the knockout tiebreaker.
+            results[game.id] = Score(home: result.homeGoals, away: result.awayGoals)
+        }
+    }
+
+    func standings(in division: Int) -> [Row] {
+        guard divisions.indices.contains(division) else { return [] }
+        var rows = divisions[division].enumerated().map { Row(id: $1, drawOrder: $0) }
+        for day in 0..<dayCount {
+            for game in games(on: day, in: division) {
+                guard let score = results[game.id],
+                      let home = rows.firstIndex(where: { $0.id == game.home }),
+                      let away = rows.firstIndex(where: { $0.id == game.away }) else { continue }
+                rows[home].add(score.home, against: score.away)
+                rows[away].add(score.away, against: score.home)
+            }
+        }
+        return rows.sorted { a, b in
+            if a.points != b.points { return a.points > b.points }
+            if a.difference != b.difference { return a.difference > b.difference }
+            if a.goals != b.goals { return a.goals > b.goals }
+            return a.drawOrder < b.drawOrder
+        }
+    }
+
+    mutating func advanceSeason() {
+        guard finished, !divisions.isEmpty else { return }
+        // Compute all tables before the first swap. A promoted team cannot
+        // cross two divisions during the same offseason.
+        let tables = divisions.indices.map { standings(in: $0) }
+        var next = tables.map { $0.map(\.id) }
+        for lower in divisions.indices.dropFirst() {
+            let upper = lower - 1
+            guard let relegated = tables[upper].last, let promoted = tables[lower].first else { return }
+            next[upper][tables[upper].count - 1] = promoted.id
+            next[lower][0] = relegated.id
+        }
+        divisions = next.map { $0.shuffled() }
+        season += 1
+        results.removeAll()
+    }
+
+    private static func key(_ country: String) -> String {
+        "com.camisetasbasti.shortLeague.v1.\(country)"
+    }
+
+    func save(in defaults: UserDefaults = .standard) {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        defaults.set(data, forKey: Self.key(countryID))
+    }
+
+    static func load(countryID: String, from defaults: UserDefaults = .standard) -> ShortLeague {
+        let ids = CAMI_DATA.teams(for: countryID).map(\.id)
+        let fresh = ShortLeague(countryID: countryID, drawnIDs: ids.shuffled())
+        if let data = defaults.data(forKey: key(countryID)),
+           let saved = try? JSONDecoder().decode(ShortLeague.self, from: data),
+           saved.countryID == countryID, (1...1_000_000).contains(saved.season),
+           saved.divisions.map(\.count) == fresh.divisions.map(\.count),
+           Set(saved.divisions.joined()) == Set(ids),
+           saved.favorite == nil || saved.favoriteDivision != nil {
+            let schedule = (0...saved.currentDay).flatMap { saved.games(on: $0) }
+            if Set(saved.results.keys).isSubset(of: Set(schedule.map(\.id))),
+               saved.results.values.allSatisfy({ (0...99).contains($0.home) && (0...99).contains($0.away) }) {
+                return saved
+            }
+        }
+        fresh.save(in: defaults)
+        return fresh
+    }
+}
+
+private struct ShortLeagueBoard: View {
+    @Binding var league: ShortLeague
+    @Binding var pickingClub: Bool
+    let mode: TournamentPlayMode
+
+    @State private var selectedDivision: Int?
+    @State private var pastDay: Int?
+    @State private var watching: ShortLeague.Game?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let gold = Color(hex: "#FFDA69")
+    private let green = Color(hex: "#85ECA8")
+    private let orange = Color(hex: "#FFAD88")
+    private let ink = Color(hex: "#18303A")
+    private var division: Int { selectedDivision ?? league.favoriteDivision ?? 0 }
+    private var day: Int { pastDay ?? league.currentDay }
+    private var summary: Bool { day == league.dayCount }
+
+    private func team(_ id: String) -> Team? {
+        CAMI_DATA.team(countryId: league.countryID, teamId: id)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView {
+                let layout = geo.size.width >= 800
+                    ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                    : AnyLayout(VStackLayout(spacing: 16))
+                layout {
+                    table
+                    fixtures
+                }
+                .frame(maxWidth: .infinity)
+                .foregroundColor(.white)
+                .font(.custom("Nunito-Black", size: 16))
+            }
+        }
+        .sheet(isPresented: $pickingClub) { clubPicker }
+        .fullScreenCover(item: $watching) { game in
+            if let home = team(game.home), let away = team(game.away) {
+                let support: MatchSide? = league.favorite == game.home ? .home
+                    : (league.favorite == game.away ? .away : nil)
+                MatchSimulationModal(home: home, away: away, showsPenaltyShootout: false,
+                                     supportedSide: support) { result in
+                    finish(game, home: result.homeGoals, away: result.awayGoals)
+                    watching = nil
+                }
+            }
+        }
+    }
+
+    private var table: some View {
+        let rows = league.standings(in: division)
+        return VStack(spacing: 5) {
+            HStack(spacing: 6) {
+                Text("DIVISIÓN")
+                    .font(.custom("Nunito-Black", size: 17))
+                Spacer(minLength: 2)
+                ForEach(league.divisions.indices, id: \.self) { index in
+                    Button {
+                        SoundManager.shared.playTap()
+                        selectedDivision = index
+                    } label: {
+                        Text("\(index + 1)")
+                            .font(.custom("Nunito-Black", size: 21))
+                            .frame(width: 56, height: 56)
+                            .foregroundColor(index == division ? ink : .white)
+                            .background(index == division ? Color.white : Color.white.opacity(0.1),
+                                        in: RoundedRectangle(cornerRadius: 16))
+                            .overlay(alignment: .topTrailing) {
+                                if index == league.favoriteDivision {
+                                    Image(systemName: "heart.fill").font(.system(size: 12))
+                                        .foregroundColor(Color(hex: "#F96853")).padding(5)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("league.division.\(index)")
+                    .accessibilityLabel("División \(index + 1)")
+                    .accessibilityAddTraits(index == division ? .isSelected : [])
+                }
+            }
+            .padding(.bottom, 5)
+
+            HStack(spacing: 6) {
+                Text("EQUIPO")
+                Spacer()
+                Text("PJ").frame(width: 30)
+                Text("DIF").frame(width: 38)
+                Text("PTS").frame(width: 45)
+            }
+            .font(.custom("Nunito-Black", size: 13))
+            .foregroundColor(.white.opacity(0.75))
+            .padding(.horizontal, 10)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { position, row in
+                if let club = team(row.id) {
+                    standing(club, row: row, rank: position, count: rows.count)
+                }
+            }
+            Text("GANAR +3     EMPATAR +1     PERDER 0")
+                .font(.custom("Nunito-Black", size: 14))
+                .padding(.top, 6)
+                .foregroundColor(.white.opacity(0.83))
+                .accessibilityHint("Desempate por diferencia de goles, goles a favor y orden del sorteo.")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(14)
+        .background(Color.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 24))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: league.results.count)
+    }
+
+    private func standing(_ club: Team, row: ShortLeague.Row, rank: Int, count: Int) -> some View {
+        let leader = rank == 0
+        let drops = rank == count - 1 && division + 1 < league.divisions.count
+        let top = division == 0
+        let color = leader ? (top ? gold : green) : (drops ? orange : .white)
+        let status = leader ? (top ? (league.finished ? "CAMPEÓN" : "COPA") : "SUBE") : (drops ? "BAJA" : "")
+        let favorite = league.favorite == club.id
+        return Button {
+            choose(club.id)
+        } label: {
+            HStack(spacing: 6) {
+                Text("\(rank + 1)").frame(width: 19)
+                CrestView(crest: club.crest, size: 34)
+                Text(club.name.uppercased())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.63)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if favorite {
+                    Image(systemName: "heart.fill").foregroundColor(Color(hex: "#FF8975"))
+                }
+                if !status.isEmpty {
+                    HStack(spacing: 3) {
+                        Image(systemName: drops ? "arrow.down.circle.fill" : (top ? "trophy.fill" : "arrow.up.circle.fill"))
+                        Text(status)
+                    }
+                    .font(.custom("Nunito-Black", size: 12))
+                    .foregroundColor(color)
+                    .fixedSize()
+                }
+                Text("\(row.played)").frame(width: 30)
+                Text(row.difference > 0 ? "+\(row.difference)" : "\(row.difference)").frame(width: 38)
+                Text("\(row.points)")
+                    .font(.custom("Nunito-Black", size: 23))
+                    .foregroundColor(color)
+                    .frame(width: 45)
+            }
+            .monospacedDigit()
+            .padding(.horizontal, 10)
+            .frame(minHeight: 56)
+            .background(color.opacity(leader || drops ? 0.14 : 0.05), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(favorite ? gold : .clear, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(rank + 1), \(club.name), \(row.played) jugados, diferencia \(row.difference), \(row.points) puntos. \(status)")
+        .accessibilityHint("Elegir como mi equipo")
+        .accessibilityAddTraits(favorite ? .isSelected : [])
+        .accessibilityIdentifier("league.club.\(club.id)")
+    }
+
+    private var fixtures: some View {
+        let games = league.games(on: day, in: division)
+        return VStack(spacing: 12) {
+            HStack {
+                dayButton(previous: true)
+                Spacer()
+                VStack(spacing: 1) {
+                    Text("TEMPORADA \(league.season)").font(.custom("Nunito-Black", size: 13)).foregroundColor(gold)
+                    Text(summary ? "RESULTADOS" : "FECHA \(day + 1) DE \(league.dayCount)")
+                        .font(.custom("Nunito-Black", size: 23))
+                }
+                Spacer()
+                dayButton(previous: false)
+            }
+            if summary {
+                seasonResults
+            } else {
+                ForEach(games) { game in
+                    if let home = team(game.home), let away = team(game.away) {
+                        match(game, home: home, away: away)
+                    }
+                }
+                if let id = league.divisions[division].first(where: { id in
+                    !games.contains { $0.home == id || $0.away == id }
+                }), let bye = team(id) {
+                    HStack {
+                        CrestView(crest: bye.crest, size: 28)
+                        Text("\(bye.name.uppercased()) DESCANSA")
+                    }
+                    .foregroundColor(.white.opacity(0.8))
+                }
+                if day == league.currentDay {
+                    primaryButton("COMPLETAR FECHA", symbol: "forward.end.fill") {
+                        let played = day
+                        league.completeDay()
+                        saveProgress(after: played)
+                    }
+                    Text("SE JUEGA LO QUE FALTA EN TODAS LAS DIVISIONES")
+                        .font(.custom("Nunito-Black", size: 12))
+                        .foregroundColor(.white.opacity(0.75))
+                } else {
+                    primaryButton(league.finished ? "VER RESULTADOS" : "IR A LA FECHA \(league.currentDay + 1)", symbol: "arrow.right") {
+                        pastDay = nil
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(14)
+        .background(Color.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private func dayButton(previous: Bool) -> some View {
+        let enabled = previous ? day > 0 : day < league.currentDay
+        return Button {
+            let target = day + (previous ? -1 : 1)
+            pastDay = target == league.currentDay ? nil : target
+            SoundManager.shared.playTap()
+        } label: {
+            Image(systemName: previous ? "chevron.left" : "chevron.right")
+                .font(.system(size: 21, weight: .bold))
+                .frame(width: 56, height: 56)
+                .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                .opacity(enabled ? 1 : 0.28)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(previous ? "Fecha anterior" : "Siguiente fecha")
+    }
+
+    @ViewBuilder
+    private func match(_ game: ShortLeague.Game, home: Team, away: Team) -> some View {
+        let favorite = league.favorite == home.id || league.favorite == away.id
+        Group {
+            if let score = league.results[game.id] {
+                HStack {
+                    clubLabel(home)
+                    Text("\(score.home) – \(score.away)")
+                        .font(.custom("Nunito-Black", size: 26)).monospacedDigit()
+                    clubLabel(away)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(home.name) \(score.home), \(away.name) \(score.away)")
+            } else if mode == .simulated {
+                Button {
+                    SoundManager.shared.playTap()
+                    watching = game
+                } label: {
+                    HStack {
+                        clubLabel(home)
+                        Label("JUGAR", systemImage: "play.circle.fill").foregroundColor(gold)
+                        clubLabel(away)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("league.play.\(game.id)")
+                .accessibilityLabel("Jugar \(home.name) contra \(away.name)")
+            } else {
+                HStack(spacing: 8) {
+                    Button { finish(game, home: 1, away: 0) } label: { clubLabel(home) }
+                        .accessibilityLabel("Gana \(home.name)")
+                    Button { finish(game, home: 0, away: 0) } label: {
+                        Text("EMPATE").font(.custom("Nunito-Black", size: 14))
+                            .frame(width: 88, height: 56)
+                            .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .accessibilityIdentifier("league.draw.\(game.id)")
+                    Button { finish(game, home: 0, away: 1) } label: { clubLabel(away) }
+                        .accessibilityLabel("Gana \(away.name)")
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(9)
+        .background(Color.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(favorite ? gold : .clear, lineWidth: 2))
+    }
+
+    private func clubLabel(_ club: Team) -> some View {
+        HStack(spacing: 6) {
+            CrestView(crest: club.crest, size: 42)
+            Text(club.short.uppercased()).font(.custom("Nunito-Black", size: 18))
+        }
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .contentShape(Rectangle())
+    }
+
+    private var seasonResults: some View {
+        let table = league.standings(in: division)
+        return VStack(spacing: 12) {
+            if let id = table.first?.id, let winner = team(id) {
+                resultRow(winner, symbol: division == 0 ? "trophy.fill" : "arrow.up.circle.fill",
+                          text: division == 0 ? "CAMPEÓN" : "SUBE A DIVISIÓN \(division)",
+                          color: division == 0 ? gold : green)
+            }
+            if division + 1 < league.divisions.count, let id = table.last?.id, let last = team(id) {
+                resultRow(last, symbol: "arrow.down.circle.fill", text: "BAJA A DIVISIÓN \(division + 2)", color: orange)
+                if let incoming = league.standings(in: division + 1).first, let club = team(incoming.id) {
+                    resultRow(club, symbol: "arrow.up.circle.fill", text: "SUBE A ESTA DIVISIÓN", color: green)
+                }
+            }
+            primaryButton("NUEVA TEMPORADA", symbol: "arrow.right.circle.fill") {
+                league.advanceSeason()
+                league.save()
+                selectedDivision = league.favoriteDivision ?? division
+                pastDay = nil
+            }
+        }
+    }
+
+    private func resultRow(_ club: Team, symbol: String, text: String, color: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 25)).foregroundColor(color)
+            CrestView(crest: club.crest, size: 42)
+            VStack(alignment: .leading) {
+                Text(text).font(.custom("Nunito-Black", size: 13)).foregroundColor(color)
+                Text(club.name.uppercased()).font(.custom("Nunito-Black", size: 19))
+            }
+            Spacer()
+        }
+        .padding(11)
+        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func primaryButton(_ text: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button {
+            SoundManager.shared.playTap()
+            action()
+        } label: {
+            Label(text, systemImage: symbol)
+                .font(.custom("Nunito-Black", size: 18))
+                .frame(maxWidth: .infinity, minHeight: 60)
+                .foregroundColor(ink)
+                .background(gold, in: RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var clubPicker: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Text("ELEGÍ TU EQUIPO").font(.custom("Nunito-Black", size: 25))
+                Spacer()
+                Button { pickingClub = false } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 30)).frame(width: 56, height: 56)
+                }
+                .accessibilityLabel("Cerrar")
+            }
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: 10)], spacing: 10) {
+                    ForEach(CAMI_DATA.teams(for: league.countryID).sorted { $0.name < $1.name }) { club in
+                        Button {
+                            choose(club.id)
+                            pickingClub = false
+                        } label: {
+                            VStack {
+                                CrestView(crest: club.crest, size: 46)
+                                Text(club.name.uppercased()).font(.custom("Nunito-Black", size: 14))
+                                    .lineLimit(2).minimumScaleFactor(0.75)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 96)
+                            .background(league.favorite == club.id ? gold : .white, in: RoundedRectangle(cornerRadius: 16))
+                            .foregroundColor(ink)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("league.follow.\(club.id)")
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .foregroundColor(.white)
+        .background(ink.ignoresSafeArea())
+    }
+
+    private func choose(_ id: String) {
+        league.follow(id)
+        league.save()
+        selectedDivision = league.favoriteDivision
+        SoundManager.shared.playTap()
+    }
+
+    private func finish(_ game: ShortLeague.Game, home: Int, away: Int) {
+        guard league.record(game, home: home, away: away) else { return }
+        saveProgress(after: game.day)
+    }
+
+    private func saveProgress(after played: Int) {
+        // Keep the scores on screen until the child chooses the next day.
+        // The next playable date is already saved if they leave the tournament.
+        if league.currentDay > played { pastDay = played }
+        league.save()
+        if league.finished { SoundManager.shared.playCelebrate() }
+        else { SoundManager.shared.playSuccess() }
     }
 }
 
@@ -964,6 +1589,9 @@ struct MatchSimulationModal: View {
     @StateObject private var soundscape = MatchSoundscape()
     @State private var soundEnabled = true
     @State private var supportedSide: MatchSide?
+    @State private var changes = MatchChanges()
+    @State private var showingBench = false
+    @State private var lastEditedSide: MatchSide?
     @State private var penaltySoundStep = 0
     @State private var controls = MatchPlaybackControls()
     @State private var started = false
@@ -992,6 +1620,7 @@ struct MatchSimulationModal: View {
         homeFlag: String? = nil,
         awayFlag: String? = nil,
         showsPenaltyShootout: Bool = true,
+        supportedSide: MatchSide? = nil,
         simulation suppliedSimulation: MatchSimulation? = nil,
         onFinish: @escaping (MatchSimulationResult) -> Void
     ) {
@@ -999,6 +1628,7 @@ struct MatchSimulationModal: View {
         self.away = away
         self.homeFlag = homeFlag
         self.awayFlag = awayFlag
+        _supportedSide = State(initialValue: supportedSide)
         self.showsPenaltyShootout = showsPenaltyShootout
         self.onFinish = onFinish
         let simulation = suppliedSimulation ?? MatchSimulationFactory.makeSimulation(home: home, away: away)
@@ -1042,7 +1672,7 @@ struct MatchSimulationModal: View {
                                 home: home, away: away, homeFlag: homeFlag, awayFlag: awayFlag,
                                 shootout: penaltyShootout, elapsed: penaltyElapsed,
                                 visibleShotCount: visiblePenaltyShotCount,
-                                duration: penaltyDuration, reduceMotion: reduceMotion
+                                duration: penaltyDuration, reduceMotion: reduceMotion, changes: changes
                             )
                         } else {
                             MatchPitchView(
@@ -1051,7 +1681,7 @@ struct MatchSimulationModal: View {
                                     reducedMotion: reduceMotion, motion: motionTimeline, duration: duration, broadcast: true),
                                 beats: beats, progress: progress, elapsed: elapsed,
                                 duration: duration, reduceMotion: reduceMotion,
-                                supportedSide: supportedSide
+                                supportedSide: supportedSide, changes: changes
                             )
                         }
                     }
@@ -1075,6 +1705,24 @@ struct MatchSimulationModal: View {
                 }
             }
         }
+        .overlay {
+            if showingBench {
+                ZStack {
+                    Color.black.opacity(0.76).ignoresSafeArea()
+                    MatchBench(home: home, away: away, changes: changes, time: officialTime,
+                        close: { showingBench = false },
+                        confirm: { side, slot, sub in
+                            let roster = MatchRoster.squads[team(for: side).id] ?? []
+                            if changes.replace(roster, side: side, slot: slot, substitute: sub, time: officialTime) {
+                                lastEditedSide = side
+                                showingBench = false
+                            }
+                        }, side: lastEditedSide ?? supportedSide ?? .home)
+                    .accessibilityAddTraits(.isModal)
+                }
+            }
+        }
+        .onChange(of: showingBench) { _ in updatePlayback() }
         .statusBarHidden(true)
         .onChange(of: scenePhase) { phase in updatePlayback(active: phase == .active) }
         .onChange(of: reduceMotion) { reduced in updatePlayback(lowMotion: reduced) }
@@ -1085,13 +1733,12 @@ struct MatchSimulationModal: View {
         .onAppear {
             guard !started else { updatePlayback(); return }
             started = true
-            // Keep the established duration range, but do not randomly speed up
-            // identical choreography. Use its calm, fully readable upper end.
-            duration = reduceMotion ? 100 : MatchMotionTimeline.playbackDuration
+            // A slightly quicker match, with kick timing still measured in seconds.
+            duration = reduceMotion ? 100 : MatchMotionTimeline.playbackDuration * 0.90
             var initialElapsed = 0.0
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--match-preview") {
-                duration = reduceMotion ? 100 : MatchMotionTimeline.playbackDuration
+                duration = reduceMotion ? 100 : MatchMotionTimeline.playbackDuration * 0.90
                 if let value = ProcessInfo.processInfo.environment["MATCH_PREVIEW_PROGRESS"], let initial = Double(value) {
                     initialElapsed = min(1, max(0, initial)) * duration
                 }
@@ -1163,7 +1810,7 @@ struct MatchSimulationModal: View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--match-preview-still") { return false }
         #endif
-        return !isFinished && !controls.isPaused && (active ?? (scenePhase == .active))
+        return !isFinished && !showingBench && !controls.isPaused && (active ?? (scenePhase == .active))
     }
 
     private func updatePlayback(active: Bool? = nil, lowMotion: Bool? = nil) {
@@ -1211,7 +1858,7 @@ struct MatchSimulationModal: View {
     }
 
     private var penaltyDuration: TimeInterval {
-        70
+        50
     }
 
     private var penaltyShotDuration: TimeInterval {
@@ -1553,6 +2200,14 @@ struct MatchSimulationModal: View {
         return controls.isPaused ? "EN PAUSA" : "EN JUEGO"
     }
 
+    private var changeAnnouncement: String? {
+        guard stage == .match, let last = changes.history.last,
+              presentationTime >= last.time, presentationTime - last.time < 2.8 else { return nil }
+        let roster = MatchRoster.squads[team(for: last.side).id] ?? []
+        guard roster.indices.contains(last.substitute) else { return nil }
+        return "ENTRA " + roster[last.substitute].name
+    }
+
     private var accessibleEvent: String {
         let state = controls.replayEnd == nil ? "" : "Repetición. "
         let pause = controls.isPaused ? "En pausa. " : ""
@@ -1564,6 +2219,16 @@ struct MatchSimulationModal: View {
         let replaying = controls.replayEnd != nil
         let available = replaying || controls.canReplay(at: playback.elapsed, in: phaseRange)
         return HStack(spacing: 10) {
+            if stage == .match && !replaying {
+                Button {
+                    playback.pause()
+                    soundscape.setPlaying(false)
+                    showingBench = true
+                } label: {
+                    playbackLabel("CAMBIOS", icon: "arrow.left.arrow.right", highlighted: true)
+                }
+                .accessibilityIdentifier("match.bench")
+            }
             Button {
                 soundEnabled.toggle()
                 soundscape.setPlaying(soundEnabled && shouldPlay())
@@ -1620,11 +2285,11 @@ struct MatchSimulationModal: View {
 
     private var bottomEvent: some View {
         HStack(spacing: 14) {
-            Image(systemName: eventIcon)
+            Image(systemName: changeAnnouncement == nil ? eventIcon : "arrow.left.arrow.right")
                 .font(.system(size: 23, weight: .bold))
                 .frame(width: 44, height: 40)
                 .foregroundColor(Color(hex: "#FFC93C"))
-            Text(currentEvent)
+            Text(changeAnnouncement ?? currentEvent)
             .font(.system(size: 22, weight: .black, design: .rounded))
             .foregroundColor((currentEvent.contains("GOOOL") || currentEvent.contains("ATAJAD")) ? Color(hex: "#FFC93C") : .white)
             .lineLimit(2)
@@ -1742,6 +2407,182 @@ struct MatchSimulationModal: View {
     }
 }
 
+
+import AVFoundation
+
+@MainActor
+private final class MatchReader: ObservableObject {
+    private let voice = AVSpeechSynthesizer()
+    func say(_ name: String) {
+        stop()
+        let phrase = AVSpeechUtterance(string: name.lowercased())
+        phrase.voice = AVSpeechSynthesisVoice(language: "es-AR") ?? AVSpeechSynthesisVoice(language: "es-ES")
+        phrase.rate = 0.41
+        voice.speak(phrase)
+    }
+    func stop() { voice.stopSpeaking(at: .immediate) }
+}
+
+private struct MatchBench: View {
+    let home: Team
+    let away: Team
+    let changes: MatchChanges
+    let time: Double
+    let close: () -> Void
+    let confirm: (MatchSide, Int, Int) -> Void
+    @State var side: MatchSide
+    @State var out: Int?
+    @State var incoming: Int?
+    @StateObject private var reader = MatchReader()
+
+    private let navy = Color(hex: "#102B3C")
+    private let mint = Color(hex: "#70E7B1")
+    private let gold = Color(hex: "#FFD451")
+    private var team: Team { side == .home ? home : away }
+    private var roster: [MatchFootballer] { MatchRoster.squads[team.id] ?? [] }
+    private var active: [MatchFootballer] { changes.field(roster, side: side, at: time) }
+    private var bench: [Int] { changes.bench(roster, side: side) }
+    private var style: MatchKitStyle {
+        let kits = MatchKitStyle.pair(home: home, away: away)
+        return side == .home ? kits.0 : kits.1
+    }
+    private var ready: Bool { out != nil && incoming != nil }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 12) {
+                ForEach([MatchSide.home, .away], id: \.self) { s in
+                    let club = s == .home ? home : away
+                    Button {
+                        side = s
+                        out = nil
+                        incoming = nil
+                        reader.stop()
+                    } label: {
+                        HStack {
+                            CrestView(crest: club.crest, size: 32)
+                            Text(club.name.uppercased()).lineLimit(1).minimumScaleFactor(0.5)
+                        }
+                        .padding(.horizontal, 14).frame(height: 52)
+                        .foregroundStyle(side == s ? navy : .white)
+                        .background(side == s ? gold : Color.white.opacity(0.12), in: Capsule())
+                    }
+                }
+                Spacer(minLength: 0)
+                Button(action: close) {
+                    Label("VOLVER", systemImage: "xmark").padding(.horizontal, 16).frame(height: 52)
+                        .background(.white.opacity(0.13), in: Capsule())
+                }
+                .accessibilityIdentifier("bench.close")
+            }
+            HStack(alignment: .top, spacing: 20) {
+                VStack(spacing: 10) {
+                    Label("¿QUIÉN SALE?", systemImage: "arrow.up.left").foregroundStyle(gold)
+                    fitted {
+                        VStack(spacing: 7) {
+                            ForEach(0..<((active.count + 1) / 2), id: \.self) { row in
+                                HStack(spacing: 7) {
+                                    card(active[2 * row], 2 * row, onField: true)
+                                    if active.indices.contains(2 * row + 1) {
+                                        card(active[2 * row + 1], 2 * row + 1, onField: true)
+                                    } else {
+                                        Color.clear.frame(maxWidth: .infinity).frame(height: 54)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }.frame(maxWidth: .infinity)
+                VStack(spacing: 10) {
+                    Label("BANCO · ¿QUIÉN ENTRA?", systemImage: "arrow.down.right").foregroundStyle(mint)
+                    fitted {
+                        VStack(spacing: 8) {
+                            ForEach(bench, id: \.self) { i in
+                                card(roster[i], i, onField: false)
+                            }
+                            if bench.isEmpty { Text(active.isEmpty ? "SIN PLANTEL" : "YA HICISTE LOS CAMBIOS") }
+                        }
+                    }
+                }.frame(maxWidth: 355)
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            HStack(spacing: 14) {
+                if let out, active.indices.contains(out) {
+                    Text("SALE  " + active[out].name).foregroundStyle(gold)
+                    if let incoming, roster.indices.contains(incoming) {
+                        Text("ENTRA  " + roster[incoming].name).foregroundStyle(mint)
+                    } else { Text(out == 0 ? "ELEGÍ OTRO ARQUERO" : "ELEGÍ UN SUPLENTE") }
+                } else {
+                    Label("TOCÁ PARA ESCUCHAR", systemImage: "speaker.wave.2.fill")
+                }
+                Spacer(minLength: 0)
+                Button {
+                    if let out, let incoming { confirm(side, out, incoming) }
+                } label: {
+                    Label("HACER CAMBIO", systemImage: "arrow.left.arrow.right")
+                        .padding(.horizontal, 20).frame(height: 58)
+                        .foregroundStyle(navy).background(ready ? mint : Color.gray, in: Capsule())
+                }
+                .disabled(!ready).accessibilityIdentifier("bench.confirm")
+            }
+            .lineLimit(1).minimumScaleFactor(0.55)
+        }
+        .padding(20)
+        .frame(maxWidth: 1150, maxHeight: 720)
+        .background(navy, in: RoundedRectangle(cornerRadius: 30))
+        .padding(16)
+        .font(.system(size: 19, weight: .black, design: .rounded))
+        .foregroundStyle(.white)
+        .buttonStyle(.plain)
+        .onDisappear { reader.stop() }
+    }
+
+    private func fitted<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ViewThatFits(in: .vertical) {
+            content().fixedSize(horizontal: false, vertical: true)
+            ScrollView { content() }
+        }
+    }
+
+    private func card(_ player: MatchFootballer, _ i: Int, onField: Bool) -> some View {
+        let selected = onField ? out == i : incoming == i
+        let available = onField || out.map { ($0 == 0) == (i == 11) } == true
+        let tint = onField ? gold : mint
+        let kit = style
+        let keeper = onField ? i == 0 : i == 11
+        return Button {
+            reader.say(player.name)
+            if onField {
+                out = i
+                incoming = nil
+            } else if available { incoming = i }
+        } label: {
+            HStack(spacing: 6) {
+                ZStack {
+                    Canvas { context, size in
+                        let rect = CGRect(origin: .zero, size: size)
+                        if keeper { context.fill(Path(rect), with: .color(Color(hex: side == .home ? "#F64470" : "#8945D8"))) }
+                        else { kit.drawShirt(in: &context, rect: rect) }
+                    }
+                    .frame(width: 44, height: 40)
+                    .mask(Image(systemName: "tshirt.fill").resizable().scaledToFit())
+                    Text(String(player.number)).font(.system(size: 16, weight: .black, design: .rounded))
+                        .foregroundStyle(.white).padding(.horizontal, 3).background(navy, in: RoundedRectangle(cornerRadius: 4))
+                }
+                Text(player.name).font(.system(size: 18, weight: .black, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.52).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: selected ? "checkmark.circle.fill" : "speaker.wave.2.fill").font(.system(size: 14))
+            }
+            .padding(.horizontal, 9).frame(height: 54)
+            .foregroundStyle(selected ? navy : .white)
+            .background(selected ? tint : Color.white.opacity(available ? 0.15 : 0.07), in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("\(player.number) \(player.name)")
+        .accessibilityIdentifier("bench.\(onField ? "out" : "in").\(i)")
+    }
+}
+
 private enum MatchSimulationStage {
     case match
     case penalties
@@ -1847,20 +2688,22 @@ private struct PenaltyShootoutView: View {
     let visibleShotCount: Int
     let duration: TimeInterval
     let reduceMotion: Bool
+    var changes = MatchChanges()
 
     var body: some View {
         GeometryReader { geo in
             let interval = max(0.001, duration / Double(max(1, shootout.shots.count)))
             let index = max(0, min(shootout.shots.count - 1, Int(elapsed / interval)))
             let phase = min(1, max(0, (elapsed - Double(index) * interval) / interval))
-            let styles = MatchKitStyle.pair(home: home, away: away)
+            let styles = MatchKitStyle.pair(home: home, away: away, changes: changes, at: .infinity)
             let scale = min(geo.size.width / 1080, geo.size.height / 640)
             if shootout.shots.indices.contains(index) {
                 let shot = shootout.shots[index]
                 let scene = PenaltyScene(
                     shot: shot, index: index, phase: phase,
                     kit: shot.side == .home ? styles.0 : styles.1,
-                    reduceMotion: reduceMotion)
+                    reduceMotion: reduceMotion,
+                    keeperNumber: (shot.side == .home ? styles.1 : styles.0).number(for: 0))
                 ZStack(alignment: .bottom) {
                     Canvas { context, size in
                         scene.draw(in: &context, size: size)
@@ -1875,6 +2718,13 @@ private struct PenaltyShootoutView: View {
                             .background(Capsule().fill(Color(hex: "#102635").opacity(0.96)))
                             .overlay(Capsule().stroke(.white.opacity(0.55), lineWidth: 1.5 * scale))
                             .position(x: geo.size.width / 2, y: geo.size.height * 0.085)
+                    }
+                    let kicker = shot.side == .home ? styles.0 : styles.1
+                    let slot = PenaltyScene.slot(index)
+                    if kicker.players.indices.contains(slot) {
+                        MatchNameTag(player: kicker.players[slot], team: shot.side == .home ? home : away)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.bottom, 96 * scale).padding(.leading, 18)
                     }
                     PenaltyShootoutStrip(
                         home: home, away: away, homeFlag: homeFlag, awayFlag: awayFlag,
@@ -1944,11 +2794,13 @@ private struct PenaltyShootoutStrip: View {
 // One world-space play, sampled by both cameras. The goal line is z = 0;
 // x runs along the crossbar, y is height and the penalty spot is at z = 11.
 private struct PenaltyScene {
+    static func slot(_ index: Int) -> Int { [9, 8, 10, 7, 6, 5, 4, 3, 2, 1, 0][(index / 2) % 11] }
     let shot: PenaltyShot
     let index: Int
     let phase: CGFloat
     let kit: MatchKitStyle
     let reduceMotion: Bool
+    var keeperNumber = 1
 
     private struct Position {
         let x, y, z: CGFloat
@@ -2269,7 +3121,7 @@ private struct PenaltyScene {
         body.stroke(torso, with: .color(dark.opacity(0.6)), lineWidth: 1.8)
         line(&body, [CGPoint(x: -15, y: 2), CGPoint(x: 15, y: 2)], dark, 15)
         body.draw(
-            Text("1").font(.system(size: 26, weight: .black, design: .rounded)).foregroundColor(.white),
+            Text(String(keeperNumber)).font(.system(size: 26, weight: .black, design: .rounded)).foregroundColor(.white),
             at: CGPoint(x: 0, y: -26))
         body.fill(Path(ellipseIn: CGRect(x: -15, y: -87, width: 30, height: 35)), with: .color(skin))
         body.fill(Path(roundedRect: CGRect(x: -16, y: -89, width: 32, height: 13), cornerRadius: 6), with: .color(dark))
@@ -2311,10 +3163,10 @@ private struct PenaltyScene {
             let toe = CGPoint(x: side * 17 - kick * 9, y: footY)
             let hip = CGPoint(x: side * 11, y: -78)
             line(&body, [hip, knee], skin, 15)
-            line(&body, [knee, toe], .white, 12)
+            line(&body, [knee, toe], kit.socks, 12)
             line(&body, [knee, CGPoint(x: knee.x, y: knee.y + 4)], kit.primary, 13)
             line(&body, [toe, CGPoint(x: toe.x + side * 7, y: toe.y + 1)], dark, 11)
-            line(&body, [hip, CGPoint(x: side * 14, y: -64)], dark, 22)
+            line(&body, [hip, CGPoint(x: side * 14, y: -64)], kit.shorts, 22)
             let shoulder = CGPoint(x: side * 21, y: -128)
             let open = max(joy, strike * (side < 0 ? 0.83 : 0.27))
             let elbow = CGPoint(x: side * (34 + open * 13), y: -106 - joy * 41 - strike * 9)
@@ -2325,7 +3177,7 @@ private struct PenaltyScene {
                 &body, [shoulder, CGPoint(x: (shoulder.x + elbow.x) * 0.5, y: (shoulder.y + elbow.y) * 0.5)],
                 kit.sleeveColor, 19)
         }
-        body.fill(Path(roundedRect: CGRect(x: -23, y: -90, width: 46, height: 23), cornerRadius: 7), with: .color(dark))
+        body.fill(Path(roundedRect: CGRect(x: -23, y: -90, width: 46, height: 23), cornerRadius: 7), with: .color(kit.shorts))
         body.translateBy(x: 0, y: -83)
         body.rotate(by: .radians(-0.15 * strike + 0.043 * stride))
         let rect = CGRect(x: -26, y: -56, width: 52, height: 58)
@@ -2341,7 +3193,7 @@ private struct PenaltyScene {
                 startPoint: CGPoint(x: -26, y: 0), endPoint: CGPoint(x: 26, y: 0)))
         body.stroke(shirt, with: .color(.black.opacity(0.32)), lineWidth: 1.2)
         body.scaleBy(x: foot, y: 1)
-        let number = [10, 9, 7, 11, 8][(index / 2) % 5]
+        let number = kit.number(for: Self.slot(index))
         body.draw(
             Text("\(number)").font(.system(size: 32, weight: .black, design: .rounded)).foregroundColor(kit.ink),
             at: CGPoint(x: 0, y: -24))
@@ -4174,7 +5026,7 @@ func worldCupTeam(for fixtureTeam: FixtureTeam) -> Team {
 let worldCupKits: [String: (home: Kit, away: Kit)] = [
     "south_africa": (Kit(pattern: .solid, colors: ["#FFB81C", "#007749"]), Kit(pattern: .solid, colors: ["#007749", "#FFB81C"])),
     "czechia": (Kit(pattern: .solid, colors: ["#D7141A", "#FFFFFF"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#184783"])),
-    "switzerland": (Kit(pattern: .solid, colors: ["#DA291C", "#FFFFFF"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#DA291C"])),
+    "switzerland": (Kit(pattern: .solid, colors: ["#DA291C", "#FFFFFF"]), Kit(pattern: .solid, colors: ["#BDEC42", "#132744"])),
     "qatar": (Kit(pattern: .solid, colors: ["#8A1538", "#FFFFFF"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#8A1538"])),
     "morocco": (Kit(pattern: .solid, colors: ["#C1272D", "#006233"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#006233", "#C1272D"])),
     "haiti": (Kit(pattern: .solid, colors: ["#00209F", "#D21034"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#00209F", "#D21034"])),
@@ -4187,11 +5039,11 @@ let worldCupKits: [String: (home: Kit, away: Kit)] = [
     "iran": (Kit(pattern: .solid, colors: ["#FFFFFF", "#239F40", "#DA291C"]), Kit(pattern: .solid, colors: ["#DA291C", "#FFFFFF"])),
     "new_zealand": (Kit(pattern: .solid, colors: ["#FFFFFF", "#1A1A1A"]), Kit(pattern: .solid, colors: ["#1A1A1A", "#FFFFFF"])),
     "senegal": (Kit(pattern: .solid, colors: ["#FFFFFF", "#00853F"]), Kit(pattern: .solid, colors: ["#00853F", "#FFCE00"])),
-    "norway": (Kit(pattern: .solid, colors: ["#BA0C2F", "#00205B"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#00205B"])),
+    "norway": (Kit(pattern: .solid, colors: ["#BA0C2F", "#00205B"]), Kit(pattern: .solid, colors: ["#131516", "#303236"])),
     "iraq": (Kit(pattern: .solid, colors: ["#FFFFFF", "#007A3D"]), Kit(pattern: .solid, colors: ["#007A3D", "#FFFFFF"])),
     "uzbekistan": (Kit(pattern: .solid, colors: ["#146EB4", "#FFFFFF"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#146EB4"])),
-    "dr_congo": (Kit(pattern: .solid, colors: ["#007FFF", "#FCD116"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#007FFF", "#FCD116"])),
-    "panama": (Kit(pattern: .solid, colors: ["#D21034", "#FFFFFF"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#142B50"])),
+    "dr_congo": (Kit(pattern: .solid, colors: ["#59B9ED", "#FFFFFF", "#D92137"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#59B9ED", "#FFFFFF", "#D92137"])),
+    "panama": (Kit(pattern: .solid, colors: ["#D21034", "#FFFFFF"]), Kit(pattern: .solid, colors: ["#142B50", "#FFFFFF", "#CBA752"])),
     "chile": (Kit(pattern: .solid, colors: ["#D52B1E", "#FFFFFF"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#1E355E"])),
     "peru": (Kit(pattern: .sashD, colors: ["#FFFFFF", "#D91023"]), Kit(pattern: .solid, colors: ["#111111", "#D91023"])),
     "venezuela": (Kit(pattern: .solid, colors: ["#6B1939", "#D5B884"]), Kit(pattern: .solid, colors: ["#FFFFFF", "#6B1939"])),

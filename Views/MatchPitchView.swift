@@ -12,6 +12,7 @@ struct MatchPitchView: View {
     let duration: TimeInterval
     let reduceMotion: Bool
     var supportedSide: MatchSide? = nil
+    var changes = MatchChanges()
 
     private var moment: MatchGoalMoment? {
         guard let beat = beats.last(where: {
@@ -24,12 +25,26 @@ struct MatchPitchView: View {
         return MatchGoalMoment(scorer: scorer, age: age, supported: scorer.side == supportedSide)
     }
 
+    // An in-flight strike and its celebration stay credited to the kicker,
+    // even if a substitution is confirmed while the ball is travelling.
+    private func lineupTime(_ goal: MatchGoalMoment?) -> Double {
+        guard let frame else { return elapsed }
+        if let goal {
+            let impact = elapsed - goal.age
+            if let shot = beats.last(where: { $0.action.shotOutcome == .goal && $0.startProgress * duration <= impact }) {
+                return shot.startProgress * duration
+            }
+        }
+        return frame.beat.action.isShot ? frame.beat.startProgress * duration : elapsed
+    }
+
     var body: some View {
         GeometryReader { geo in
             let field = CGRect(x: geo.size.width * 0.075, y: geo.size.height * 0.075,
                                width: geo.size.width * 0.85, height: geo.size.height * 0.85)
-            let styles = MatchKitStyle.pair(home: home, away: away)
             let moment = self.moment
+            let styles = MatchKitStyle.pair(home: home, away: away, changes: changes,
+                                            at: lineupTime(moment))
             ZStack {
                 if reduceMotion {
                     MatchStadium(homeColor: styles.0.primary, awayColor: styles.1.primary)
@@ -69,6 +84,14 @@ struct MatchPitchView: View {
                                            reduceMotion: reduceMotion)
                     }
                     painter.drawBall(in: &context, frame: frame)
+                }
+                if let ref = moment?.scorer ?? frame?.ballOwner ?? frame?.beat.action.primaryPlayer {
+                    let kit = ref.side == .home ? styles.0 : styles.1
+                    if kit.players.indices.contains(ref.index) {
+                        MatchNameTag(player: kit.players[ref.index], team: ref.side == .home ? home : away)
+                            .padding(16)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    }
                 }
                 if let moment {
                     goalBanner(moment, kit: moment.side == .home ? styles.0 : styles.1)
@@ -115,7 +138,7 @@ struct MatchPitchView: View {
                 }
                 .frame(width: 52, height: 44)
                 .mask(Image(systemName: "tshirt.fill").resizable().scaledToFit())
-                Text("\(moment.scorer.index + 1)")
+                Text("\(kit.number(for: moment.scorer.index))")
                     .font(.system(size: 17, weight: .black, design: .rounded))
                     .foregroundColor(kit.ink)
                     .padding(.horizontal, 2)
@@ -433,7 +456,10 @@ private struct MatchPitchPainter {
                     beats: [MatchBeat], moment: MatchGoalMoment?, reduceMotion: Bool) {
         let pose = (player.side == .home ? frame.homeMotion : frame.awayMotion)[player.index]
         let approaching = isEndView && frame.beat.action.primaryPlayer == player && frame.beat.action.isShot
-        let running = reduceMotion ? 0 : approaching ? 1 - MatchMotionTimeline.smooth((frame.localProgress-0.22)/0.10) : min(1, pose.speed / 0.07)
+        let runIn = MatchMotionTimeline.smooth(frame.localProgress / 0.055)
+            * (1 - MatchMotionTimeline.smooth((frame.localProgress - 0.22) / 0.10))
+        let staged = isEndView && forcedLook != nil
+        let running = reduceMotion ? 0 : approaching ? runIn : staged ? 0 : min(1, pose.speed / 0.07)
         let hero = moment?.scorer == player
         let celebrates = moment?.side == player.side && (hero || player.index >= 6)
         let delay = hero ? 0 : 0.20 + Double(10 - player.index) * 0.09
@@ -450,7 +476,14 @@ private struct MatchPitchPainter {
         let isKeeper = player.index == 0
         let seconds = max(0.1, (frame.beat.endProgress - frame.beat.startProgress) * duration)
         let contact = MatchMotionTimeline.contact(frame.beat.action)
-        let kickAge = contact.map { (frame.localProgress - $0) * seconds } ?? 10
+        // The televised run-up stretches the approach and compresses flight.
+        // Sample the kick in seconds so its follow-through survives the cut.
+        let kickAge: Double
+        if approaching, let release = MatchPresentation.releaseTime(frame.beat, duration: duration) {
+            kickAge = time - frame.beat.startProgress * duration - release * seconds
+        } else {
+            kickAge = contact.map { (frame.localProgress - $0) * seconds } ?? 10
+        }
         let isKicker = frame.beat.action.primaryPlayer == player && contact != nil && !reduceMotion
         let plant = isKicker ? MatchMotionTimeline.smooth((kickAge + 0.27) / 0.12)
             * (1 - MatchMotionTimeline.smooth((kickAge - 0.09) / 0.25)) : 0
@@ -508,8 +541,8 @@ private struct MatchPitchPainter {
             let impact = MatchPresentation.shotImpactProgress
             let reach = MatchMotionTimeline.smooth((frame.localProgress - impact + 0.25) / 0.25)
             let grip = frame.beat.action.isShot ? reach * min(1, 14 / max(1, hypot(dx, dy))) : 0
-            offset.x = (dx * grip - 36 * sin(angle)) * dive
-            offset.y = (dy * grip - 2 + 36 * cos(angle) * dive) * dive
+            offset.x = (dx * grip - 39.8 * sin(angle)) * dive
+            offset.y = (dy * grip - 2 + 39.8 * cos(angle) * dive) * dive
         }
         if isEndView && isKeeper && dive > 0, let shot = recentShot {
             let side = shot.action.primaryPlayer?.side.attackDirection ?? 1
@@ -517,11 +550,11 @@ private struct MatchPitchPainter {
             let centerShot = abs(shot.ballEnd.y - 0.5) < 0.02
             let stretch = centerShot && !saving ? -direction : direction
             angle = stretch * dive * 1.24
-            offset.x = saving ? -33 * sin(angle) : 3 * stretch * dive
-            offset.y = saving ? (33 * cos(angle) - 3) * dive : -2 * dive
+            offset.x = saving ? -40.2 * sin(angle) : 3 * stretch * dive
+            offset.y = saving ? (40.2 * cos(angle) - 3.2) * dive : -2 * dive
         }
         let skin = Color(hex: ["#E8B58C", "#B97850", "#815238", "#F2CCA7"][player.index % 4])
-        let shorts = Color(hex: "#132B42")
+        let shorts = kit.shorts
         let keeperColor = Color(hex: player.side == .home ? "#F64470" : "#8945D8")
         var ctx = context
         let center = point(position)
@@ -554,7 +587,7 @@ private struct MatchPitchPainter {
             var pointer = Path()
             pointer.addLines([CGPoint(x: -5, y: -42), CGPoint(x: 5, y: -42), CGPoint(x: 0, y: -36)])
             pointer.closeSubpath()
-            ctx.stroke(pointer, with: .color(shorts), style: StrokeStyle(lineWidth: 2.4, lineJoin: .round))
+            ctx.stroke(pointer, with: .color(Color(hex: "#132B42")), style: StrokeStyle(lineWidth: 2.4, lineJoin: .round))
             ctx.fill(pointer, with: .color(Color(hex: "#FFEE63")))
         }
         ctx.translateBy(x: offset.x, y: offset.y)
@@ -570,194 +603,170 @@ private struct MatchPitchPainter {
                 if i == 0 { star.move(to: vertex) } else { star.addLine(to: vertex) }
             }
             star.closeSubpath()
-            ctx.stroke(star, with: .color(shorts.opacity(cheer)), style: StrokeStyle(lineWidth: 2.6, lineJoin: .round))
+            ctx.stroke(star, with: .color(Color(hex: "#132B42").opacity(cheer)), style: StrokeStyle(lineWidth: 2.6, lineJoin: .round))
             ctx.fill(star, with: .color(Color(hex: "#FFE55F").opacity(cheer)))
         }
+        let close = scale >= 1.85
         let courage = hero ? cheer : 0
         let drive = running * (1 - plant) * (1 - dive) * (1 - leap)
-        let phase = heroTime.map { $0 * 11 } ?? (approaching ? 15 * (frame.localProgress / 0.26 - 1) : pose.gaitPhase)
-        let bob = (1 - cos(phase * 2)) * 0.48 * drive
-        let lean = (2.5 * drive + 1.5 * swing * plant) * (1 - courage)
-        let yaw = heading - 0.20 * drive * cos(phase)
+        let runUp = MatchMotionTimeline.smooth(frame.localProgress / 0.26)
+        let phase = heroTime.map { $0 * 11 } ?? (approaching ? 16 * (runUp - 1) : pose.gaitPhase)
+        let stride = cos(phase) * drive
+        let waiting = isEndView && frame.beat.setPiece != nil && frame.beat.action.primaryPlayer == player
+        let poise = waiting ? (1 - running) * (1 - plant) * (1 - cheer) : 0
+        let breath = reduceMotion ? 0 : sin(time * 3.5) * poise
+        let bob = (0.22 + 0.52 * cos(phase * 2)) * drive
+        let strongSide = isEndView ? player.side.attackDirection : 1.0
+        let tilt = forward.x * (0.21 * drive + 0.13 * swing * plant) + pose.turn * drive * 0.10
+            - courage * (1 - glide) * 0.14 - strongSide * plant * 0.13 + 0.045 * stride + strongSide * (0.06 * poise + 0.015 * breath)
+        let yaw = heading - 0.28 * stride + strongSide * (swing * 0.36 + 0.23 * poise)
         let facing = CGPoint(x: cos(yaw), y: sin(yaw))
-        let width = 0.77 + 0.23 * abs(facing.y)
-        // Local coordinates: positive reach runs along the touch line or into
-        // depth, lateral separates the two shoulders and hips perpendicular to it.
+        let width = 0.70 + 0.30 * abs(facing.y)
+        let farSide = forward.x >= 0 ? -1.0 : 1.0
+        let depth = isEndView ? 0.23 : 0.40
+        let ready = isKeeper ? (1 - dive) : 0
+        // Keep left and right limbs on their own side as the keeper rotates.
+        let diveAcross = forward.y >= 0 ? -1.0 : 1.0
+        let pelvicHeight = 14.4 + bob - ready * 1.3 - 0.57 * plant + 0.11 * breath
+        let balance = 0.55 * sin(phase) * drive - strongSide * (plant + 0.5 * poise)
+        let ink = isKeeper ? Color.white : kit.ink
+        let edge = Color(hex: "#102338")
         func bodyPoint(_ lateral: Double, _ height: Double, _ reach: Double = 0) -> CGPoint {
-            let drift = lean * min(1, max(0, (height - 9) / 14))
             let across = lateral * (1 - dive)
-            let x = -across * forward.y + forward.x * (reach + drift) + lateral * dive
-            let depth = across * forward.x + forward.y * (reach + drift)
-            return CGPoint(x: x, y: -height + depth * 0.48)
-        }
-        func stroke(_ points: [CGPoint], _ color: Color, _ lineWidth: Double) {
-            var path = Path()
-            path.addLines(points)
-            ctx.stroke(path, with: .color(color),
-                       style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+            let x = -across * forward.y + forward.x * reach + lateral * dive * diveAcross
+            return CGPoint(x: x, y: -height + depth * (across * forward.x + forward.y * reach))
         }
         func mix(_ a: CGPoint, _ b: CGPoint, _ t: Double) -> CGPoint {
             CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
         }
-
-        // Model the knee as the forward intersection of two equal limb lengths.
-        // The heel folds early in recovery, then swings down into the next plant.
-        let farSide = forward.x >= 0 ? -1.0 : 1.0
-        let sock = isKeeper ? keeperColor : kit.secondary
+        func stroke(_ a: CGPoint, _ b: CGPoint, _ color: Color, _ weight: Double) {
+            var path = Path()
+            path.move(to: a)
+            path.addLine(to: b)
+            ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: weight, lineCap: .round))
+        }
+        // Model each leg with a planted boot and a two-segment knee. The heel
+        // recovers behind the hip, then the knee leads the foot into the stride.
+        let sock = isKeeper ? keeperColor : kit.socks
         let boot = Self.boots[player.index % Self.boots.count]
         for side in [farSide, -farSide] {
-            let stride = phase + (side < 0 ? 0 : .pi)
-            let cycleReach = -cos(stride) * 8.4 * drive
-            let rest = side * 2.1 * (1 - running) * (1 - plant) * (1 - dive)
-            let strike = side > 0 ? swing * 11 * plant : -plant
-            let reach = cycleReach + rest + strike - side * leap * 4
-            let recovery = max(0, sin(stride + 0.32))
-            let kickLift = side > 0 ? plant * (swing < 0 ? -swing * 5 : swing * 3) : 0
-            let lift = recovery * recovery * 5.7 * drive + kickLift + leap * (side > 0 ? 5 : 1)
-            let hipHeight = 10 + bob
-            let drop = hipHeight - lift
+            let cycle = phase + (side < 0 ? 0 : .pi)
+            let recovery = max(0, sin(cycle + 0.42))
+            let isStriking = side == strongSide
+            let kick = isStriking ? plant * swing : 0
+            let rest = side * (1.7 + poise * 0.87) * (1 - running) * (1 - plant) * (1 - dive)
+            let reach = side * stride * 8.5 + rest + kick * 12.1 - side * leap * 4.2
+            let lift = recovery * recovery * 6.9 * drive + max(-kick * 7.8, kick * 4.5) + leap * (side > 0 ? 5 : 1)
+            let spread = 3.34 + 1.1 * ready - 1.5 * drive + (isStriking ? 0.65 : -1.6) * plant
+            let hipHeight = pelvicHeight + side * stride * 0.35
+            let ankleHeight = lift + 1.39
+            let drop = hipHeight - ankleHeight
             let length = max(1, hypot(reach, drop))
-            let bend = sqrt(max(0, 6.1 * 6.1 - length * length * 0.25))
+            let bend = sqrt(max(0, 7.27 * 7.27 - length * length * 0.25))
             let kneeReach = reach * 0.5 + drop * bend / length
-            let kneeHeight = (hipHeight + lift) * 0.5 + reach * bend / length
-            let hip = bodyPoint(side * 2.8, hipHeight)
-            let knee = bodyPoint(side * 3.1, kneeHeight, kneeReach)
-            let foot = bodyPoint(side * 3.4, lift, reach)
-            var toe = bodyPoint(side * 3.4, lift - recovery * drive * 1.2, reach + 3.1)
-            toe.x -= side * forward.y * (0.82 + 0.65 * (1 - drive))
-            stroke([hip, knee], skin, 3.5)
-            stroke([hip, mix(hip, knee, 0.51)], shorts, 4.5)
-            stroke([mix(knee, foot, 0.14), foot], sock, 2.9)
-            if scale >= 1.85 {
-                stroke([mix(knee, foot, 0.14), mix(knee, foot, 0.25)], shorts.opacity(0.78), 3.0)
-                stroke([mix(knee, foot, 0.34), mix(knee, foot, 0.42)], .white.opacity(0.75), 2.97)
-                let sole = [CGPoint(x: foot.x, y: foot.y + 0.56), CGPoint(x: toe.x, y: toe.y + 0.56)]
-                stroke(sole, shorts, 3.53)
+            let kneeHeight = (hipHeight + ankleHeight) * 0.5 + reach * bend / length
+            let hip = bodyPoint(side * 2.18 + balance, hipHeight)
+            let knee = bodyPoint(side * (spread * 0.68 + 0.85) + balance * 0.45, kneeHeight, kneeReach)
+            let foot = bodyPoint(side * spread, ankleHeight, reach)
+            if close && jump < 1 && dive < 0.3 && lift < 2 {
+                let shadow = CGRect(x: foot.x - 2.3, y: foot.y + 0.94 + lift, width: 4.9, height: 1.18)
+                ctx.fill(Path(ellipseIn: shadow), with: .color(.black.opacity(0.28 - lift * 0.14)))
             }
-            stroke([foot, toe], boot, 3.4)
-            if scale >= 1.85 {
-                let lace = mix(foot, toe, 0.37)
-                stroke([CGPoint(x: lace.x - 0.7, y: lace.y - 0.51),
-                        CGPoint(x: lace.x + 0.7, y: lace.y - 0.19)], shorts.opacity(0.75), 0.43)
-                stroke([CGPoint(x: toe.x - 0.73, y: toe.y), CGPoint(x: toe.x + 0.45, y: toe.y + 0.29)],
-                       .white.opacity(0.55), 0.34)
+            drawLimb(in: &ctx, hip, knee, 3.72, 2.72, skin)
+            let cuff = mix(knee, foot, 0.22)
+            drawLimb(in: &ctx, knee, cuff, 2.75, 2.54, skin)
+            drawLimb(in: &ctx, cuff, foot, 2.94, 1.96, sock, bulge: 0.5, hem: true, flatTop: true)
+            if close {
+                drawLimb(in: &ctx, cuff, mix(knee, foot, 0.31), 3.02, 3.04, shorts, hem: true)
+                drawLimb(in: &ctx, mix(knee, foot, 0.34), mix(knee, foot, 0.39), 3, 2.96, .white.opacity(0.86), hem: true)
             }
+            let hem = mix(hip, knee, 0.67)
+            drawLimb(in: &ctx, mix(hip, knee, -0.23), hem, 4.66, 4.49, shorts, bulge: 0.29, hem: true)
+            if close {
+                let seam = -forward.y * side * 1.78
+                stroke(CGPoint(x: hip.x + seam, y: hip.y), CGPoint(x: hem.x + seam, y: hem.y - 0.55),
+                       sock.opacity(0.87), 0.40)
+            }
+            drawBoot(in: &ctx, at: foot, side: side, forward: forward, color: boot,
+                     flex: min(1, lift / 6.6), follow: max(0, kick), edge: edge)
         }
-
+        let waist = bodyPoint(balance, pelvicHeight)
+        let shoulders = CGPoint(x: waist.x + sin(tilt) * 9.45, y: waist.y - cos(tilt) * 9.45 - 0.15 * breath)
+        let chest = 1.0 + courage * 0.03
         func arm(_ side: Double) {
-            let counter = -side * cos(phase) * drive
-            let reach = counter * 5.3 - side * plant * 3
-            let shoulder = bodyPoint(side * 5.6, 19.5 + bob, counter * 1.4)
-            var elbow = bodyPoint(side * 7.8, 13.7 + bob + abs(counter) * 2, reach - 1.8)
-            var hand = bodyPoint(side * 8.2, 10.3 + bob + drive * 4.6 + counter * 3.2, reach + 3.5)
+            let counter = -side * stride
+            let swingArm = counter * 5.1 - side * strongSide * plant * 3.4
+            let shoulderX = side * (-4.46 * facing.y * (1 - dive) + dive * 4.46 * diveAcross)
+            let shoulder = CGPoint(x: shoulders.x + shoulderX,
+                                    y: shoulders.y + side * facing.x * depth * 3.4 + shoulderX * tilt)
+            let poisedArm = poise * side * strongSide
+            let flare = 6.78 + 1.55 * ready + 3.3 * plant + 0.93 * drive + 0.52 * poisedArm
+            let bend = 2.2 * drive + 1.7 * ready + 1.3 * plant + 0.33 * poise
+            var elbow = bodyPoint(side * flare + balance, pelvicHeight + 3.3 + bend * 0.43, swingArm - 1.0)
+            var hand = bodyPoint(side * (flare + 0.38 - 1.41 * poisedArm + 0.58 * drive) + balance, pelvicHeight - 2.0 + bend * 1.95 + counter * 3.4 + 0.64 * poisedArm, swingArm + 1.55 + bend)
             if dive > 0 {
-                elbow = mix(elbow, CGPoint(x: side * 11, y:  -23), dive)
-                hand = mix(hand, CGPoint(x: side * (saving ? 8.5 : 15), y: saving ? -34 : -28), dive)
+                let outside = side * diveAcross
+                let extensionPhase = 4 * dive * (1 - dive)
+                elbow = mix(elbow, CGPoint(x: outside * (saving ? 7.65 : 10.3), y: -29.2), dive)
+                hand = mix(hand, CGPoint(x: outside * (saving ? 5.1 : 13.8), y: saving ? -37.1 : -33.1), dive)
+                elbow.x += outside * 2.6 * extensionPhase
+                hand.x += outside * (saving ? 6.9 : 4.0) * extensionPhase
             } else if cheer > 0 {
-                // The scorer punches the air, then spreads both arms to glide.
                 let punch = hero && side < 0 ? 1 - glide : 0
                 let skyward = hero ? punch : (player.index >= 8 || side > 0 ? 0.65 : 0)
-                let reachOut = hero ? 18.5 : 15
-                elbow = mix(elbow, CGPoint(x: -side * (12 - skyward * 2), y: -20 - skyward * 6), cheer)
-                hand = mix(hand, CGPoint(x: -side * (reachOut - 9 * skyward), y: -20 - skyward * 13), cheer)
+                let reachOut = hero ? 17.7 : 15.8
+                elbow = mix(elbow, CGPoint(x: -side * (11.1 - skyward * 1.9), y: -23.5 - skyward * 5.5), cheer)
+                hand = mix(hand, CGPoint(x: -side * (reachOut - 9.1 * skyward), y: -23.7 - skyward * 11.8), cheer)
             }
-            if scale >= 1.85 {
-                stroke([shoulder, elbow, hand], shorts.opacity(0.47), 3.15)
+            drawLimb(in: &ctx, shoulder, elbow, 3.0, 2.38, skin)
+            drawLimb(in: &ctx, elbow, hand, 2.35, 1.75, skin, bulge: 0.32)
+            let sleeve = isKeeper ? keeperColor : kit.sleeveColor
+            drawLimb(in: &ctx, shoulder, mix(shoulder, elbow, 0.63), 4.39, 3.85, sleeve, hem: true)
+            if close {
+                drawLimb(in: &ctx, mix(shoulder, elbow, 0.57), mix(shoulder, elbow, 0.65),
+                         3.9, 3.93, ink.opacity(0.78), hem: true)
+                drawLimb(in: &ctx, mix(elbow, hand, 0.60), mix(elbow, hand, 0.76),
+                         2.33, 2.16, .white.opacity(0.91), hem: true)
             }
-            stroke([shoulder, elbow, hand], skin, 2.85)
-            stroke([shoulder, mix(shoulder, elbow, 0.57)], isKeeper ? keeperColor : kit.sleeveColor, 4.7)
-            if scale >= 1.85 {
-                stroke([mix(shoulder, elbow, 0.37), mix(shoulder, elbow, 0.43)],
-                       .black.opacity(0.11), 4.76)
-                let top = mix(elbow, hand, 0.75)
-                stroke([mix(elbow, hand, 0.68), top], .white.opacity(0.86), 3.06)
-                let inset = side > 0 ? -0.45 : 0.45
-                let shine = [CGPoint(x: elbow.x - 0.5, y: elbow.y - 0.42),
-                             CGPoint(x: top.x + inset, y: top.y - 0.36)]
-                stroke(shine, .white.opacity(0.20), 0.65)
-            }
-            if isKeeper || hero || scale >= 1.85 {
-                let r = isKeeper ? 2.2 : 1.86
-                let fist = Path(roundedRect: CGRect(x: hand.x - r, y: hand.y - r,
-                                                    width: 2 * r, height: 2 * r), cornerRadius: r * 0.78)
-                let material: Color = isKeeper ? .white : skin
-                ctx.fill(fist, with: .color(material))
-                if scale >= 1.85 {
-                    ctx.fill(fist, with: .linearGradient(Gradient(colors: [.white.opacity(0.22), .clear, .black.opacity(0.29)]),
-                                                         startPoint: CGPoint(x: hand.x, y: hand.y - r),
-                                                         endPoint: CGPoint(x: hand.x, y: hand.y + r)))
-                    let thumb = CGPoint(x: hand.x + side * r * 0.69, y: hand.y + 0.6)
-                    stroke([thumb, hand], .black.opacity(0.21), 1.75)
-                    stroke([thumb, hand], material, 1.4)
-                }
+            var palm = ctx
+            palm.translateBy(x: hand.x, y: hand.y)
+            palm.rotate(by: .radians(atan2(hand.y - elbow.y, hand.x - elbow.x) - .pi / 2))
+            let r = isKeeper ? 2.15 : 1.32 + 0.28 * cheer
+            let fist = Path(roundedRect: CGRect(x: -r, y: -r * 0.89, width: 2 * r, height: 2.29 * r), cornerRadius: r * 0.84)
+            let material: Color = isKeeper ? .white : skin
+            palm.fill(fist, with: .color(material))
+            if close {
+                palm.fill(fist, with: .linearGradient(Gradient(colors: [.white.opacity(0.23), .clear, .black.opacity(0.30)]),
+                                                      startPoint: CGPoint(x: -r, y: -r), endPoint: CGPoint(x: r, y: r)))
+                let thumb = Path(ellipseIn: CGRect(x: (-side * 0.84 - 0.45) * r, y: -r * 0.61, width: r * 0.95, height: r * 1.35))
+                palm.fill(thumb, with: .color(material))
+                palm.stroke(thumb, with: .color(.black.opacity(0.15)), lineWidth: 0.16)
             }
         }
         arm(farSide)
         var torso = ctx
-        let torsoOrigin = bodyPoint(0, 9.5 + bob)
-        torso.translateBy(x: torsoOrigin.x, y: torsoOrigin.y)
-        let tilt = forward.x * lean / 14 + pose.turn * drive * 0.09 - courage * (1 - glide) * 0.16
+        torso.translateBy(x: waist.x, y: waist.y)
         torso.rotate(by: .radians(tilt))
-        torso.scaleBy(x: width * 1.08, y: 1)
-        torso.translateBy(x: 0, y: 9.5)
-        let shirtRect = CGRect(x: -6.4, y: -22, width: 12.8, height: 13.5)
-        let shirt = Path { p in
-            p.move(to: CGPoint(x: -3, y: -22.5))
-            p.addQuadCurve(to: CGPoint(x: -6.8, y: -19), control: CGPoint(x: -7, y: -22))
-            p.addLine(to: CGPoint(x: -5.6, y: -8.5))
-            p.addQuadCurve(to: CGPoint(x: 5.6, y: -8.5), control: CGPoint(x: 0, y: -7))
-            p.addLine(to: CGPoint(x: 6.8, y: -19))
-            p.addQuadCurve(to: CGPoint(x: 3, y: -22.5), control: CGPoint(x: 7, y: -22))
-            p.closeSubpath()
-        }
-        torso.fill(shirt, with: .color(isKeeper ? keeperColor : kit.primary))
-        var cloth = torso
-        cloth.clip(to: shirt)
-        if !isKeeper { kit.drawPattern(in: &cloth, rect: shirtRect) }
-        if scale >= 1.85 {
-            cloth.fill(shirt, with: .linearGradient(
-                Gradient(colors: [shorts.opacity(0.22), .white.opacity(0.13), .clear, shorts.opacity(0.35)]),
-                startPoint: CGPoint(x: -6.5, y: -18), endPoint: CGPoint(x: 6.5, y: -17)))
-            var folds = Path()
-            folds.addLines([CGPoint(x: -5.7, y: -12.5), CGPoint(x: -1.5, y: -11),
-                            CGPoint(x: -5.7, y: -11.5)])
-            folds.move(to: CGPoint(x: 5.7, y: -14))
-            folds.addLine(to: CGPoint(x: 2, y: -11.7))
-            folds.addLine(to: CGPoint(x: 5.7, y: -12.7))
-            cloth.fill(folds, with: .color(shorts.opacity(0.20)))
-        } else {
-            cloth.fill(Path(CGRect(x: 3.5, y: -22, width: 4, height: 15)), with: .color(.black.opacity(0.13)))
-        }
-        torso.stroke(shirt, with: .color(shorts.opacity(0.62)), lineWidth: scale >= 1.85 ? 0.37 : 0.87)
-        torso.fill(Path(roundedRect: CGRect(x: -5.8, y: -10, width: 11.6, height: 3.8), cornerRadius: 1.1),
+        torso.scaleBy(x: width * chest, y: 1)
+        torso.fill(Path(roundedRect: CGRect(x: -4.46, y: -1.42, width: 8.92, height: 4.04), cornerRadius: 1.31),
                    with: .color(shorts))
-        let ink = isKeeper ? Color.white : kit.ink
         let front = max(0, min(1, (facing.y + 0.2) * 2.5))
-        let typeSize = (player.index >= 9 ? 8.5 : 9.6) - front * 2
-        let offsetX = facing.x * (front * 3 - 1.5)
-        if front > 0 {
-            var collar = Path()
-            collar.addLines([CGPoint(x: -2.7, y: -22), CGPoint(x: 0, y: -19.5), CGPoint(x: 2.7, y: -22)])
-            torso.stroke(collar, with: .color(ink.opacity(front * 0.85)), lineWidth: 0.9)
-            torso.fill(Path(roundedRect: CGRect(x: 2.3, y: -19.1, width: 2.1, height: 2.6), cornerRadius: 0.8),
-                       with: .color(ink.opacity(front * 0.82)))
-        }
-        torso.draw(Text("\(player.index + 1)").font(.system(size: typeSize, weight: .black, design: .rounded))
-            .foregroundColor(ink), at: CGPoint(x: offsetX, y: -15.4 + 1.1 * front))
+        drawJersey(in: &torso, kit: kit, keeper: isKeeper ? keeperColor : nil, ink: ink, edge: edge,
+                   number: kit.number(for: player.index), front: front, profile: facing.x)
         arm(-farSide)
-
-        let head = bodyPoint(0, 26.5 + bob, 0.7)
-        if scale >= 1.85 {
-            let base = bodyPoint(0, 20.95 + bob, 0.4)
-            stroke([base, head], skin, 3.4)
-            stroke([base, head], .black.opacity(0.21), 3.4)
+        let neck = CGPoint(x: waist.x + sin(tilt) * 12.08, y: waist.y - cos(tilt) * 12.08)
+        let head = CGPoint(x: neck.x + 0.72 * forward.x + 0.38 * tilt, y: neck.y - 3.69 + 0.28 * forward.y - 0.11 * breath)
+        if close {
+            stroke(neck, head, skin, 3.12)
+            stroke(neck, head, .black.opacity(0.19), 3.12)
         }
         var face = ctx
         face.translateBy(x: head.x, y: head.y)
-        face.rotate(by: .radians(tilt * 0.35))
+        face.rotate(by: .radians(tilt * 0.36))
+        face.scaleBy(x: 0.92, y: 0.92)
         let hair = Self.hairColors[player.index % Self.hairColors.count]
         let back = max(0, min(1, -forward.y * 1.6))
-        let look = forward.x
+        let look = forward.x + strongSide * poise * 0.14
         if scale >= 1.85 {
             drawPortrait(in: &face, skin: skin, hair: hair, look: look, back: back,
                          style: player.index % 3, smile: hero ? cheer : 0)
@@ -797,6 +806,143 @@ private struct MatchPitchPainter {
                 face.stroke(smile, with: .color(eye), lineWidth: 0.9)
             }
         }
+    }
+
+    // Keep fabric hems flat and use rounded joints where skin meets skin.
+    private func drawLimb(in ctx: inout GraphicsContext, _ start: CGPoint, _ end: CGPoint,
+                          _ top: Double, _ bottom: Double, _ color: Color,
+                          bulge: Double = 0, hem: Bool = false, flatTop: Bool = false) {
+        let dx = end.x - start.x, dy = end.y - start.y
+        let length = hypot(dx, dy)
+        let nx = length > 0.015 ? dy / length : 1
+        let ny = length > 0.015 ? -dx / length : 0
+        let a = top * 0.5, b = bottom * 0.5
+        func pt(_ u: Double, _ x: Double, _ y: Double = 0) -> CGPoint {
+            CGPoint(x: start.x + u * dx + nx * x - ny * y, y: start.y + u * dy + ny * x + nx * y)
+        }
+        let rim = hem ? min(0.28, length * 0.12) : b * 1.66
+        let shoulder = flatTop || (hem && length < 1.8) ? 0.07 : a * 1.64
+        let curve = (a + b) * 0.5 + bulge
+        var path = Path()
+        path.move(to: pt(0, -a))
+        path.addQuadCurve(to: pt(0, a), control: pt(0, 0, -shoulder))
+        path.addQuadCurve(to: pt(1, b), control: pt(0.37, curve))
+        path.addQuadCurve(to: pt(1, -b), control: pt(1, 0, rim))
+        path.addQuadCurve(to: pt(0, -a), control: pt(0.37, -curve))
+        ctx.fill(path, with: .color(color))
+        if scale >= 1.85 && length > 1.45 {
+            let side = nx < 0 ? -1.0 : 1.0
+            ctx.fill(path, with: .linearGradient(Gradient(colors: [
+                .black.opacity(0.16), .white.opacity(0.17), .clear, .black.opacity(0.28)
+            ]), startPoint: pt(0.5, -a * side), endPoint: pt(0.5, a * side)))
+        }
+    }
+
+    private func drawBoot(in ctx: inout GraphicsContext, at point: CGPoint, side: Double,
+                          forward: CGPoint, color: Color, flex: Double, follow: Double, edge: Color) {
+        var shoe = ctx
+        shoe.translateBy(x: point.x, y: point.y)
+        // Turn the toe out at rest. Show the stud plate as the heel recovers.
+        let dx = forward.x - forward.y * side * 0.25
+        let profile = min(1, abs(dx))
+        let front = max(0, forward.y)
+        let toe = 1.71 + profile * 3.14
+        let heel = -1.65
+        let plate = max(0, -forward.y) * flex * (1 - follow)
+        shoe.scaleBy(x: dx < 0 ? -1 : 1, y: 1)
+        shoe.rotate(by: .radians(profile * (flex * 0.93 - follow * 1.69)))
+        shoe.scaleBy(x: 1, y: 1.16 + front * 0.19)
+        var upper = Path()
+        upper.move(to: CGPoint(x: heel, y: 0.62))
+        upper.addQuadCurve(to: CGPoint(x: -1.10, y: -1.05), control: CGPoint(x: -1.76, y: -0.65))
+        upper.addQuadCurve(to: CGPoint(x: 1.04, y: -1.04), control: CGPoint(x: 0, y: -0.65))
+        upper.addCurve(to: CGPoint(x: toe, y: 0.59), control1: CGPoint(x: 1.41, y: -0.21 - 0.84 * front),
+                       control2: CGPoint(x: toe + 0.34, y: -0.57))
+        upper.addQuadCurve(to: CGPoint(x: heel, y: 0.62), control: CGPoint(x: 0.3, y: 1.23))
+        shoe.fill(upper, with: .color(color))
+        let sole = Path(roundedRect: CGRect(x: heel, y: 0.54, width: toe - heel, height: 0.52 + plate * 2.22), cornerRadius: 0.48 + plate * 0.69)
+        shoe.fill(sole, with: .color(edge))
+        guard scale >= 1.85 else { return }
+        shoe.fill(upper, with: .linearGradient(Gradient(colors: [.white.opacity(0.35), .clear, .black.opacity(0.26)]),
+                                               startPoint: CGPoint(x: -0.7, y: -0.87), endPoint: CGPoint(x: 0.6, y: 0.77)))
+        var tape = Path()
+        tape.move(to: CGPoint(x: -1.21, y: -0.61))
+        tape.addLine(to: CGPoint(x: -0.95, y: 0.55))
+        tape.addLine(to: CGPoint(x: 1.12, y: 0.55))
+        tape.addLine(to: CGPoint(x: 0.83, y: 0.23))
+        tape.addLine(to: CGPoint(x: -0.41, y: 0.14))
+        tape.addLine(to: CGPoint(x: -0.61, y: -0.61))
+        shoe.fill(tape, with: .color(.black.opacity(0.37 * (1 - front))))
+        if front > 0.1 {
+            var toeCap = Path()
+            toeCap.move(to: CGPoint(x: -1.5, y: 0.32))
+            toeCap.addQuadCurve(to: CGPoint(x: toe - 0.13, y: 0.38), control: CGPoint(x: 0.08, y: -0.31))
+            shoe.stroke(toeCap, with: .color(edge.opacity(0.37 * front)), lineWidth: 0.19)
+        }
+        shoe.fill(Path(roundedRect: CGRect(x: -0.84, y: -0.42, width: 1.41, height: 0.31), cornerRadius: 0.14),
+                  with: .color(.white.opacity(0.81)))
+        for x in [heel + 0.47, toe - 0.96] {
+            for y in [0.96, 0.98 + 1.89 * plate] {
+                shoe.fill(Path(roundedRect: CGRect(x: x, y: y, width: 0.57, height: 0.40), cornerRadius: 0.14),
+                          with: .color(.white.opacity(0.32 + 0.58 * plate)))
+            }
+        }
+    }
+
+    private func drawJersey(in torso: inout GraphicsContext, kit: MatchKitStyle, keeper: Color?,
+                            ink: Color, edge: Color, number: Int, front: Double, profile: Double) {
+        var shirt = Path()
+        shirt.move(to: CGPoint(x: -1.82, y: -11.46))
+        shirt.addCurve(to: CGPoint(x: -5.04, y: -8.8), control1: CGPoint(x: -3.64, y: -11.10),
+                       control2: CGPoint(x: -5.61, y: -11.00))
+        shirt.addQuadCurve(to: CGPoint(x: -4.38, y: -1.03), control: CGPoint(x: -4.22, y: -4.63))
+        shirt.addQuadCurve(to: CGPoint(x: -4.52, y: 0.54), control: CGPoint(x: -4.73, y: -0.52))
+        shirt.addQuadCurve(to: CGPoint(x: 4.52, y: 0.54), control: CGPoint(x: 0, y: 1.73))
+        shirt.addQuadCurve(to: CGPoint(x: 4.38, y: -1.03), control: CGPoint(x: 4.73, y: -0.52))
+        shirt.addQuadCurve(to: CGPoint(x: 5.04, y: -8.8), control: CGPoint(x: 4.22, y: -4.63))
+        shirt.addCurve(to: CGPoint(x: 1.82, y: -11.46), control1: CGPoint(x: 5.61, y: -11),
+                       control2: CGPoint(x: 3.64, y: -11.1))
+        shirt.closeSubpath()
+        torso.fill(shirt, with: .color(keeper ?? kit.primary))
+        var cloth = torso
+        cloth.clip(to: shirt)
+        if keeper == nil { kit.drawPattern(in: &cloth, rect: CGRect(x: -5.15, y: -11.5, width: 10.3, height: 12.75)) }
+        if scale >= 1.85 {
+            cloth.fill(shirt, with: .linearGradient(
+                Gradient(colors: [edge.opacity(0.27), .white.opacity(0.15), .clear, edge.opacity(0.34)]),
+                startPoint: CGPoint(x: -5.1, y: -6.5), endPoint: CGPoint(x: 5.05, y: -5.6)))
+            var folds = Path()
+            for d in [-1.0, 1.0] {
+                let h = d * 0.7
+                folds.move(to: CGPoint(x: 4.91 * d, y: -3 + h))
+                folds.addQuadCurve(to: CGPoint(x: 1.34 * d, y: -1.1 + h), control: CGPoint(x: 3.0 * d, y: -1.43 + h))
+                folds.addLine(to: CGPoint(x: 4.85 * d, y: -2 + h))
+                folds.move(to: CGPoint(x: d * 5.3, y: -9.8))
+                folds.addLine(to: CGPoint(x: d * 3.7, y: -7))
+                folds.addLine(to: CGPoint(x: d * 4.7, y: -5.1))
+            }
+            cloth.fill(folds, with: .color(edge.opacity(0.21)))
+            var hem = Path()
+            hem.move(to: CGPoint(x: -4.6, y: -0.17))
+            hem.addQuadCurve(to: CGPoint(x: 4.6, y: -0.17), control: CGPoint(x: 0.5, y: 0.83))
+            cloth.stroke(hem, with: .color(edge.opacity(0.21)), lineWidth: 0.29)
+        }
+        torso.stroke(shirt, with: .color(edge.opacity(0.49)), lineWidth: scale >= 1.85 ? 0.21 : 0.56)
+        var collar = Path()
+        collar.move(to: CGPoint(x: -2.2, y: -11.41))
+        collar.addQuadCurve(to: CGPoint(x: 2.2, y: -11.41), control: CGPoint(x: 0, y: -9.65 + 1.71 * front))
+        torso.stroke(collar, with: .color(ink.opacity(0.84)), lineWidth: 0.64)
+        if front > 0 {
+            var crest = Path()
+            crest.addLines([CGPoint(x: 1.81, y: -8.39), CGPoint(x: 3.64, y: -8.39),
+                            CGPoint(x: 3.47, y: -6.88), CGPoint(x: 2.74, y: -6.41), CGPoint(x: 2.01, y: -6.88)])
+            torso.fill(crest, with: .color(ink.opacity(front * 0.87)))
+        }
+        let size = (number > 9 ? 7.92 : 8.52) - front * 2.41
+        torso.translateBy(x: profile * (front * 2.02 - 1.01), y: -5.16 + 1.58 * front)
+        torso.scaleBy(x: number > 9 ? 0.79 : 0.93, y: 1)
+        torso.draw(Text("\(number)").font(.system(size: size, weight: .black, design: .rounded))
+            .foregroundColor(ink), at: .zero)
     }
 
     // Full facial detail is reserved for a close shot. The field-wide camera
@@ -1305,5 +1451,22 @@ private struct MatchBroadcast {
             painter.drawPlayer(in:&ctx,player:ref,point:p,frame:frame,kit:color,time:time,duration:duration,beats:beats,moment:m,reduceMotion:false)
         }
 
+    }
+}
+
+
+struct MatchNameTag: View {
+    let player: MatchFootballer
+    let team: Team
+    var body: some View {
+        HStack(spacing: 9) {
+            CrestView(crest: team.crest, size: 28).padding(3).background(.white, in: Circle())
+            Text(String(player.number)).foregroundColor(Color(hex: "#FFD451"))
+            Text(player.name).foregroundColor(.white)
+        }
+        .font(.system(size: 21, weight: .black, design: .rounded))
+        .lineLimit(1).minimumScaleFactor(0.65)
+        .padding(.leading, 6).padding(.trailing, 17).padding(.vertical, 6)
+        .background(Color(hex: "#0C2033").opacity(0.94), in: Capsule())
     }
 }

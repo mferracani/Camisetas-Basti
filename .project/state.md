@@ -8,6 +8,16 @@ match-play-candidate
 - [x] Gate 2: UX aprobado
 - [x] Gate 3: Build completo
 
+## Planteles, cambios y liga corta · 14 de diciembre de 2026
+
+Segunda iteración sobre 8bf1552. Candidato para pruebas en iPad.
+
+- La simulación dura 99 segundos en movimiento normal y la tanda 50. Se ajustaron el cuerpo articulado, las manos del arquero, la zancada, los botines y el número de camiseta. El cartel identifica al protagonista en imprenta mayúscula.
+- CAMBIOS pausa el reloj y permite elegir el equipo, el jugador que sale y el suplente. Cinco cambios por equipo, con un arquero de reserva. El toque lee el nombre mediante síntesis del sistema. Sin micrófono ni grabación. Los cambios afectan a quienes ejecutan y festejan las jugadas y a sus dorsales. El resultado se sigue generando al iniciar. La repetición usa el plantel correspondiente al instante reproducido.
+- LIGA sortea divisiones de cinco o seis clubes del país. Cinco fechas, tres puntos por triunfo y uno por empate. Desempate por diferencia de gol, goles a favor y orden del sorteo. Sube el primero y baja el último en cada frontera. El cuadro de la copa sigue siendo eliminatorio. Persistencia por país en UserDefaults, independiente del álbum.
+- Datos de referencia para el 4-3-3 del juego, once y cinco suplentes. Sin sincronización de mercado. Selecciones del Mundial según [FIFA](https://fdp.fifa.org/assetspublic/ce281/pdf/SquadLists-English.pdf), extras según planillas de eliminatorias y Copa Africana. Argentina 2026 e Inglaterra 2026/27 según planteles públicos, con cotejos en clubes y [Premier League](https://www.premierleague.com/en/news/4725682/all-20-premier-league-clubs-squad-numbers-for-202627-season). España, Francia, Alemania e Italia según [FootballSquads](https://www.footballsquads.co.uk/) 2025/26. No se verificó cada dorsal de club en una fuente oficial. Se conserva el arte del álbum. El dibujo de cancha simplifica estampados y tonos.
+- QA local. 69 pruebas en paquete aislado macOS, incluidos 153 planteles, 306 camisetas, cambios y calendario. Se simularon 48 temporadas en seis países. Swift 6 con SDK de iOS Simulator en Debug y Release. Se revisaron renders aislados de SwiftUI. Pendientes en dispositivo las pruebas XCUITest, la voz, el audio, el rendimiento y el flujo completo de torneo. Sin distribución.
+
 ## Candidato de partido · 14 de diciembre de 2026
 
 Base 6837138. El pedido de ampliar el juego se trabajó sobre la simulación de partido. Se conservan las decisiones vigentes sobre equipos, resultado y duración. Como ampliación de la UX anterior se propone pausa y repetición local. Falta validar la interacción en iPad antes de darla por aprobada o distribuirla.

@@ -432,3 +432,30 @@ extension CamisetasBastiUITests {
         XCTAssertFalse(event.label.contains("En pausa."))
     }
 }
+
+extension CamisetasBastiUITests {
+    func testBenchSwapsPlayerAndKeepsPreviousPause() {
+        app.terminate()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launchArguments = ["--match-preview"]
+        app.launch()
+        let pause = app.buttons["match.pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 10))
+        pause.tap()
+        let bench = app.buttons["match.bench"]
+        bench.tap()
+        let player = app.buttons["bench.out.9"]
+        XCTAssertTrue(player.waitForExistence(timeout: 3))
+        XCTAssertTrue(player.label.contains("MESSI"))
+        player.tap()
+        app.buttons["bench.in.14"].tap()
+        app.buttons["bench.confirm"].tap()
+        XCTAssertTrue(bench.waitForExistence(timeout: 3))
+        bench.tap()
+        XCTAssertTrue(player.waitForExistence(timeout: 3))
+        XCTAssertTrue(player.label.contains("LAUTARO"))
+        XCTAssertFalse(app.buttons["bench.in.14"].exists)
+        app.buttons["bench.close"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "match.event").firstMatch.label.contains("En pausa."))
+    }
+}

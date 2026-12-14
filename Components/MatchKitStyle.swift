@@ -6,6 +6,36 @@ struct MatchKitStyle {
     let kit: Kit
     var requiresTeamOutline = false
 
+    var players: [MatchFootballer] = []
+    var teamID = ""
+    var isHomeKit = true
+
+    func number(for slot: Int) -> Int {
+        players.indices.contains(slot) ? players[slot].number : slot + 1
+    }
+
+    // Shorts and socks are separate garments, not the shirt trim.
+    var shorts: Color {
+        guard isHomeKit else { return primary }
+        switch teamID {
+        case "sel_brazil": return Color(hex: "#163CA4")
+        case "sel_argentina", "sel_uruguay", "sel_germany", "river", "newells", "bvb", "juv", "int", "sel_belgium": return Color(hex: "#151C24")
+        case "sel_france", "sel_italy", "sel_mexico", "sel_japan", "sel_england", "sel_croatia", "rma", "mil", "mun", "ars", "mci", "racing", "inde", "velez", "mar", "lyo", "sel_usa": return .white
+        case "sel_spain", "sel_colombia", "tot", "fcb", "atm": return Color(hex: "#142D55")
+        default: return primary
+        }
+    }
+    var socks: Color {
+        guard isHomeKit else { return primary }
+        switch teamID {
+        case "sel_brazil", "sel_argentina", "sel_germany", "sel_england", "sel_uruguay", "rma", "river", "juv", "tot", "mci", "mil": return .white
+        case "sel_spain", "atm", "sel_belgium": return shorts
+        case "sel_portugal": return Color(hex: "#156D46")
+        case "sel_france", "sel_mexico", "sel_colombia": return Color(hex: "#D12032")
+        default: return primary
+        }
+    }
+
     var primary: Color { color(at: 0) }
     var secondary: Color { color(at: 1) }
     var sleeveColor: Color {
@@ -17,7 +47,7 @@ struct MatchKitStyle {
             ? Color(hex: "#122F3E") : .white
     }
 
-    static func pair(home: Team, away: Team) -> (MatchKitStyle, MatchKitStyle) {
+    static func pair(home: Team, away: Team, changes: MatchChanges = MatchChanges(), at time: Double = 0) -> (MatchKitStyle, MatchKitStyle) {
         let minimumDifference = 0.65
         var selected = (home: home.home, away: away.home)
         var bestDifference = difference(selected.home, selected.away)
@@ -36,8 +66,12 @@ struct MatchKitStyle {
         // Similar official alternatives stay unchanged; the caller identifies
         // sides with an external ring, not a fabricated third shirt.
         let needsOutline = bestDifference < minimumDifference
-        return (MatchKitStyle(kit: selected.home, requiresTeamOutline: needsOutline),
-                MatchKitStyle(kit: selected.away, requiresTeamOutline: needsOutline))
+        func style(_ team: Team, _ kit: Kit, _ side: MatchSide) -> MatchKitStyle {
+            let players = changes.field(MatchRoster.squads[team.id] ?? [], side: side, at: time)
+            return MatchKitStyle(kit: kit, requiresTeamOutline: needsOutline, players: players,
+                                 teamID: team.id, isHomeKit: kit == team.home)
+        }
+        return (style(home, selected.home, .home), style(away, selected.away, .away))
     }
 
     func drawShirt(in context: inout GraphicsContext, rect: CGRect) {

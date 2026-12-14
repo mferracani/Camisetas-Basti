@@ -140,7 +140,7 @@ final class MatchKitStyleTests: XCTestCase {
         XCTAssertFalse(chevron.contains(CGPoint(x: 50, y: 85)))
     }
 
-    private func regions(_ pattern: Pattern) -> [Path] {
+    private func regions(_ pattern: Camisetas_Basti.Pattern) -> [Path] {
         MatchKitStyle(kit: Kit(pattern: pattern, colors: ["#FFFFFF", "#FF0000"]))
             .patternRegions(in: CGRect(x: 0, y: 0, width: 100, height: 100))
     }

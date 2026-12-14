@@ -1187,3 +1187,67 @@ private struct SeededGenerator: RandomNumberGenerator {
         return value ^ (value >> 31)
     }
 }
+
+final class SquadAndLeagueTests: XCTestCase {
+    func testEveryPlayableTeamHasElevenAndFiveDistinctShirts() throws {
+        let ids = Set(CAMI_DATA.teams.values.flatMap { $0 }.map(\.id))
+            .union(WorldCup2026Fixture.randomTeamPool.map { "sel_" + $0.id })
+        XCTAssertEqual(Set(MatchRoster.squads.keys), ids)
+        for id in ids {
+            let team = try XCTUnwrap(MatchRoster.squads[id], id)
+            XCTAssertEqual(team.count, 16, id)
+            XCTAssertEqual(Set(team.map(\.number)).count, 16, id)
+            XCTAssertEqual(Set(team.map(\.name)).count, 16, id)
+            XCTAssertTrue(team.allSatisfy { (1...99).contains($0.number) && !$0.name.isEmpty && $0.name == $0.name.uppercased() }, id)
+        }
+    }
+
+    func testSubstitutionsPreserveReplayAndKeepers() throws {
+        let team = try XCTUnwrap(MatchRoster.squads["sel_argentina"])
+        var changes = MatchChanges()
+        XCTAssertFalse(changes.replace(team, side: .home, slot: 9, substitute: 11, time: 30))
+        XCTAssertFalse(changes.replace(team, side: .home, slot: 0, substitute: 14, time: 30))
+        XCTAssertTrue(changes.replace(team, side: .home, slot: 9, substitute: 14, time: 30))
+        XCTAssertEqual(changes.field(team, side: .home, at: 29)[9].name, "MESSI")
+        XCTAssertEqual(changes.field(team, side: .home, at: 30)[9].number, 22)
+        XCTAssertFalse(changes.replace(team, side: .home, slot: 8, substitute: 14, time: 31))
+        for (slot, sub) in [(0,11),(1,12),(6,13),(9,15)] {
+            XCTAssertTrue(changes.replace(team, side: .home, slot: slot, substitute: sub, time: 40))
+        }
+        XCTAssertTrue(changes.bench(team, side: .home).isEmpty)
+        XCTAssertEqual(changes.bench(team, side: .away).count, 5)
+        XCTAssertEqual(changes.field(team, side: .away, at: 50)[9].number, 10)
+    }
+
+    func testLeagueRoundRobinAndPromotion() throws {
+        for country in CAMI_DATA.countries where country.id != "wc26" {
+            let ids = CAMI_DATA.teams(for: country.id).map(\.id)
+            var league = ShortLeague(countryID: country.id, drawnIDs: ids)
+            XCTAssertEqual(league.dayCount, 5)
+            let before = league.divisions
+            for i in before.indices {
+                let games = (0..<5).flatMap { league.games(on: $0, in: i) }
+                let pairings = Set(games.map { [$0.home, $0.away].sorted() })
+                XCTAssertEqual(pairings.count, before[i].count * (before[i].count - 1) / 2)
+                XCTAssertEqual(pairings.count, games.count)
+            }
+            for day in 0..<5 {
+                for d in before.indices {
+                    for game in league.games(on: day, in: d) {
+                        XCTAssertTrue(league.record(game, home: 1, away: 1))
+                        XCTAssertFalse(league.record(game, home: 2, away: 0))
+                    }
+                }
+            }
+            XCTAssertTrue(league.finished)
+            XCTAssertEqual(league.standings(in: 0).first?.points, before[0].count - 1)
+            league.advanceSeason()
+            XCTAssertEqual(league.season, 2)
+            XCTAssertEqual(league.currentDay, 0)
+            for d in before.indices.dropFirst() {
+                XCTAssertTrue(league.divisions[d-1].contains(before[d][0]))
+                XCTAssertTrue(league.divisions[d].contains(try XCTUnwrap(before[d-1].last)))
+            }
+        }
+    }
+}

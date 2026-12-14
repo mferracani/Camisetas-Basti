@@ -437,83 +437,14 @@ struct PatternFill: View {
                         }
                     }
 
-                case .stripesV:
-                    HStack(spacing: 0) {
-                        ForEach(0..<Int(w/22)+1, id: \.self) { i in
-                            Rectangle()
-                                .fill(i % 2 == 0 ? c1 : c2)
-                                .frame(width: 22)
-                        }
-                    }
-
-                case .stripesH, .hoops:
-                    VStack(spacing: 0) {
-                        ForEach(0..<Int(h/24)+1, id: \.self) { i in
-                            Rectangle()
-                                .fill(i % 2 == 0 ? c1 : c2)
-                                .frame(height: 24)
-                        }
-                    }
-
-                case .splitV:
-                    HStack(spacing: 0) {
-                        Rectangle().fill(c1)
-                        Rectangle().fill(c2)
-                    }
-
-                case .splitD:
-                    ZStack {
-                        c1
-                        Triangle()
-                            .fill(c2)
-                    }
-
-                case .sashD:
-                    ZStack {
-                        c1
-                        SashD()
-                            .fill(c2)
-                    }
-
-                case .sashH, .sashHThick, .sashHThin:
-                    ZStack {
-                        c1
-                        let bandH: CGFloat = pattern == .sashHThin ? 36 : (pattern == .sashHThick ? 68 : 56)
-                        let bandY: CGFloat = pattern == .sashHThin ? 110 : (pattern == .sashHThick ? 80 : 100)
-                        Rectangle()
-                            .fill(c2)
-                            .frame(height: bandH)
-                            .position(x: w/2, y: bandY)
-                    }
-
-                case .sashV:
-                    ZStack {
-                        c1
-                        SashV()
-                            .fill(c2)
-                    }
-
-                case .sashVFat:
-                    ZStack {
-                        c1
-                        Rectangle()
-                            .fill(c2)
-                            .frame(width: 56)
-                            .position(x: w/2, y: h/2)
-                    }
-
-                case .sashVBordered, .sashVDual:
+                case .stripesV, .stripesH, .hoops, .splitV, .splitD, .sashD,
+                     .sashH, .sashHThick, .sashHThin, .sashV, .sashVFat,
+                     .sashVBordered, .sashVDual, .chevron:
                     Canvas { context, canvasSize in
-                        let style = MatchKitStyle(kit: Kit(pattern: pattern, colors: colors))
-                        context.fill(Path(CGRect(origin: .zero, size: canvasSize)), with: .color(c1))
-                        style.drawPattern(in: &context, rect: CGRect(origin: .zero, size: canvasSize))
-                    }
-
-                case .chevron:
-                    Canvas { context, canvasSize in
-                        context.fill(Path(CGRect(origin: .zero, size: canvasSize)), with: .color(c1))
-                        let style = MatchKitStyle(kit: Kit(pattern: pattern, colors: colors))
-                        style.drawPattern(in: &context, rect: CGRect(origin: .zero, size: canvasSize))
+                        let rect = CGRect(origin: .zero, size: canvasSize)
+                        context.fill(Path(rect), with: .color(c1))
+                        MatchKitStyle(kit: Kit(pattern: pattern, colors: colors))
+                            .drawPattern(in: &context, rect: rect)
                     }
 
                 case .sleevesW:
@@ -524,7 +455,7 @@ struct PatternFill: View {
                         c1
                         Rectangle()
                             .fill(c2)
-                            .frame(width: 68)
+                            .frame(width: w * 0.28)
                             .position(x: w * 0.358, y: h/2)
                     }
                 }
