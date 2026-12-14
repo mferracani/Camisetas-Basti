@@ -15,11 +15,17 @@ struct MatchPresentationFrame {
     let homeMotion: [MatchPlayerMotion]
     let awayMotion: [MatchPlayerMotion]
     let ballRotation: Double
+
+    var isWide: Bool {
+        if case .restart(_, _, .goalKick) = beat.action { return localProgress < MatchPresentation.restartCut }
+        return beat.action.shotOutcome == .wide && localProgress >= MatchPresentation.shotImpactProgress
+    }
 }
 
 /// Pure visual sampling: playback, the ball trail and tests share the same path.
 /// This never changes a generated event, its timing or its result.
 enum MatchPresentation {
+    static let restartCut = 0.42
     static let shotImpactProgress = 0.78
 
     /// Long set-piece beats include a run-up. Spend that time approaching the
@@ -36,6 +42,22 @@ enum MatchPresentation {
               let kick = releaseTime(beat, duration: duration), kick > 0.26 else { return local }
         if local < kick { return 0.26 * local / kick }
         return 0.26 + (local - kick) * (shotImpactProgress - 0.26) / (shotImpactProgress - kick)
+    }
+
+    // A short pass should not hang in the air while the slowest defender
+    // finishes a long recovery run. Leave the receiver time to take a touch.
+    static func reception(_ beat: MatchBeat) -> Double? {
+        switch beat.action {
+        case .pass:
+            let span = (beat.endProgress - beat.startProgress) * MatchMotionTimeline.broadcastDuration
+            let distance = MatchPitchLayout.visualDistance(beat.ballStart, beat.ballEnd) * 105
+            let flight = 0.20 + distance / (beat.playPattern == .switchPlay ? 24 : 30)
+            return min(0.84, max(0.58, 0.22 + flight / max(0.001, span)))
+        case .kickoff, .cross: return 0.84
+        case .tackle, .interception: return 0.70
+        case .restart: return 0.90
+        default: return nil
+        }
     }
 
     static func frame(
@@ -58,19 +80,24 @@ enum MatchPresentation {
         let seconds = max(0.001, (beat.endProgress - beat.startProgress) * duration)
         let home = motion.positions(beatIndex: index, side: .home, local: local)
         let away = motion.positions(beatIndex: index, side: .away, local: local)
-        let owner = ballOwner(beat, local: local)
+        let live = broadcast && !reducedMotion
+        let owner = ballOwner(beat, local: local, live: live)
         // Resolve the same point both before and after release. A planted
         // foot must not chase the ball once it has left the instep.
-        let needsStance = broadcast && !reducedMotion && MatchMotionTimeline.contact(beat.action) != nil
+        let needsStance = live && MatchMotionTimeline.contact(beat.action) != nil
         let path = owner == nil || needsStance ? flightPath(beat, motion: motion, index: index) : nil
         let flight = owner == nil ? path : nil
         let net = netResponse(beat, local: local, seconds: seconds)
+        let outside = live ? runOut(beats: beats, index: index, local: local, duration: duration) : nil
         let ball: PitchPoint
         if let owner {
-            ball = position(owner, motion: motion, index: index, local: local)
+            let base = (owner.side == .home ? home : away)[owner.index]
+            ball = position(owner, motion: motion, index: index, local: local, resolved: base)
+        } else if let outside {
+            ball = outside.point
         } else if let net {
             ball = net.point
-        } else if beat.action.isRestart && local < 0.42 {
+        } else if beat.action.isRestart && local < restartCut {
             ball = beat.ballStart
         } else {
             ball = flight?.point(at: local) ?? beat.ballStart
@@ -85,8 +112,8 @@ enum MatchPresentation {
             ball: ball,
             strikeAnchor: needsStance ? path?.start : nil,
             ballOwner: owner,
-            ballHeight: reducedMotion ? 0 : (net?.height ?? ballHeight(beat, local: local)),
-            ballOpacity: ballOpacity(beat.action, local: local),
+            ballHeight: reducedMotion ? 0 : (outside?.height ?? net?.height ?? ballHeight(beat, local: local)),
+            ballOpacity: ballOpacity(beat.action, local: local, live: live),
             trail: trail.map(\.point),
             trailHeights: trail.map(\.height),
             homeMotion: (0..<11).map { motion.player(MatchPlayerRef(side: .home, index: $0), beatIndex: index, local: local, duration: duration) },
@@ -95,8 +122,8 @@ enum MatchPresentation {
         )
     }
 
-    private static func position(_ player: MatchPlayerRef, motion: MatchMotionTimeline, index: Int, local: Double) -> PitchPoint {
-        let base = motion.positions(beatIndex: index, side: player.side, local: local)[player.index]
+    private static func position(_ player: MatchPlayerRef, motion: MatchMotionTimeline, index: Int, local: Double, resolved: PitchPoint? = nil) -> PitchPoint {
+        let base = resolved ?? motion.positions(beatIndex: index, side: player.side, local: local)[player.index]
         let pose = motion.player(player, beatIndex: index, local: local, duration: 100)
         // Preserve the same contact point across uninterrupted possession. A foul
         // or restart settles the ball onto its explicit stationary timeline anchor.
@@ -108,8 +135,10 @@ enum MatchPresentation {
             ? 1 : MatchMotionTimeline.smooth((1 - local) / 0.14)
         // Push the ball beyond the toe as the leg extends, then let the
         // next stride catch it. A small lag avoids rigid foot attachment.
-        let stride = cos(pose.gaitPhase - 0.40)
-        let touch = (0.0122 + 0.0038 * stride * stride) * from * to
+        let drive = MatchMotionTimeline.smooth(pose.speed / 0.055)
+        let stride = cos(pose.gaitPhase - 0.68)
+        let touch = (0.0115 + (0.002 + 0.0075 * drive) * stride * stride) * from * to
+        let inside = 0.0028 * drive * sin(pose.gaitPhase) * from * to
         // A player is drawn upright from the boots. Foreshorten touches towards
         // the far touchline and open the stance a little so the ball stays below
         // the number. Flight endpoints use this same continuous projection.
@@ -118,34 +147,35 @@ enum MatchPresentation {
         let lateral = cos(pose.heading) * (1 + 0.45 * upfield * upfield)
         let depth = vertical / (1 + 11 * upfield)
         let aspect = MatchPitchLayout.aspectRatio
-        let dribble = PitchPoint(x: base.x + lateral * touch, y: base.y + depth * touch * aspect)
+        let dribble = PitchPoint(x: base.x + lateral * touch - vertical * inside,
+                                 y: base.y + max(-0.00135, depth * touch + cos(pose.heading) * inside) * aspect)
         // Meet a pass on the near boot, then cushion it in the direction of
         // the next stride. The flight uses this exact same contact point.
         let beat = motion.beats[index]
         guard beat.action.endingBallOwner == player else { return dribble }
-        let arrival: Double
-        switch beat.action {
-        case .pass, .kickoff, .cross: arrival = 0.84
-        case .tackle, .interception: arrival = 0.70
-        case .restart: arrival = 0.90
-        default: return dribble
-        }
-        guard local >= arrival else { return dribble }
+        guard let arrival = reception(beat), local >= arrival else { return dribble }
         let dx = beat.ballStart.x - beat.ballEnd.x
         let dy = (beat.ballStart.y - beat.ballEnd.y) / aspect
         let length = max(0.01, hypot(dx, dy))
         let reach = min(0.0085, length * 0.18)
         let receivingFoot = PitchPoint(x: base.x + reach * dx / length,
                                        y: base.y + max(-0.0013, reach * dy / length) * aspect)
-        let remaining = 1 - phase(local, from: arrival, to: 1)
-        return dribble.interpolated(to: receivingFoot, progress: remaining * remaining)
+        // Soften the first touch, then roll onto the instep instead of
+        // snapping across the player's centre when turning with a pass.
+        let span = (beat.endProgress - beat.startProgress) * MatchMotionTimeline.broadcastDuration
+        let t = phase(local, from: arrival, to: min(1, arrival + 0.24 / max(0.001, span)))
+        let roll = t * (1 + t * (1 - t))
+        let contact = receivingFoot.interpolated(to: dribble, progress: roll)
+        let arc = 4 * t * (1 - t) * reach * 0.64
+        return PitchPoint(x: contact.x - arc * dy / length,
+                          y: contact.y + arc * abs(dx) / length * aspect)
     }
 
-    private static func ballOwner(_ beat: MatchBeat, local: Double) -> MatchPlayerRef? {
+    private static func ballOwner(_ beat: MatchBeat, local: Double, live: Bool = false) -> MatchPlayerRef? {
         let action = beat.action
         switch action {
         case let .kickoff(from, to), let .pass(from, to):
-            return local < 0.22 ? from : (local >= 0.84 ? to : nil)
+            return local < 0.22 ? from : (local >= (reception(beat) ?? 0.84) ? to : nil)
         case let .cross(from, to):
             return local < 0.16 ? from : (local >= 0.84 ? to : nil)
         case let .carry(player), let .pressure(player, _), let .duel(player, _, _), let .foul(player, _):
@@ -158,9 +188,12 @@ enum MatchPresentation {
             }
             if local < 0.26 { return shooter }
             return local >= shotImpactProgress ? action.endingBallOwner : nil
-        case let .restart(from, to, _):
+        case let .restart(from, to, reason):
+            if live && (reason == .goalkeeperPossession || reason == .clearance) && local < restartCut {
+                return from
+            }
             if local >= 0.90 { return to }
-            return local >= 0.42 && local < 0.58 ? from : nil
+            return local >= restartCut && local < 0.58 ? from : nil
         case .setPieceSetup, .finalWhistle:
             return nil
         }
@@ -169,7 +202,7 @@ enum MatchPresentation {
     private static func flightPath(_ beat: MatchBeat, motion: MatchMotionTimeline, index: Int) -> FlightPath? {
         switch beat.action {
         case let .kickoff(from, to), let .pass(from, to):
-            return flight(beat, motion: motion, index: index, from: from, to: to, release: 0.22, arrival: 0.84)
+            return flight(beat, motion: motion, index: index, from: from, to: to, release: 0.22, arrival: reception(beat) ?? 0.84)
         case let .cross(from, to):
             return flight(beat, motion: motion, index: index, from: from, to: to, release: 0.16, arrival: 0.84)
         case let .tackle(from, defender), let .interception(from, _, defender):
@@ -227,7 +260,8 @@ enum MatchPresentation {
             let width = beat.playPattern == .switchPlay ? 0.055 : 0.036
             let bend = min(0.015, max(0, length - 0.045) * width)
             curl = bend * (start.y < 0.5 ? -1 : 1) * from.side.attackDirection
-            drag = 0.19 + min(0.14, length * 0.5)
+            // Firm ground passes have more rolling resistance than a switch.
+            drag = beat.playPattern == .switchPlay ? 0.25 : 0.46 - min(0.15, length * 0.45)
         default:
             curl = 0
             drag = 0.24
@@ -244,7 +278,7 @@ enum MatchPresentation {
             t = phase(local, from: 0.16, to: 0.84)
             peak = 0.42 + 0.62 * MatchMotionTimeline.smooth((length - 0.055) / 0.255)
         case .pass:
-            t = phase(local, from: 0.22, to: 0.84)
+            t = phase(local, from: 0.22, to: reception(beat) ?? 0.84)
             let loft = beat.playPattern == .switchPlay ? 0.48 : 0.18
             peak = loft * MatchMotionTimeline.smooth((length - 0.145) / 0.21)
         case .shot:
@@ -260,6 +294,13 @@ enum MatchPresentation {
         // Time drives gravity separately from horizontal drag. A low pass
         // stays on the grass, while a lofted ball has a finite landing speed.
         guard t > 0, t < 1 else { return 0 }
+        if case .pass = beat.action, peak > 0 {
+            // The first bounce precedes the receiving boot. On a short,
+            // flat pass peak is zero and the ball never leaves the turf.
+            let first = 0.81
+            let u = t < first ? t / first : (t - first) / (1 - first)
+            return 4 * u * (1 - u) * peak * (t < first ? 1 : 0.085)
+        }
         return 4 * t * (1 - t) * peak
     }
 
@@ -284,7 +325,33 @@ enum MatchPresentation {
         return BallSample(point: point, height: height)
     }
 
-    private static func ballOpacity(_ action: MatchAction, local: Double) -> Double {
+    // Continue along the shot across the beat boundary. Both sides sample
+    // the same impact time, including when seeking backwards in a replay.
+    private static func runOut(beats: [MatchBeat], index: Int, local: Double, duration: Double) -> BallSample? {
+        let beat = beats[index]
+        let shot: MatchBeat
+        if beat.action.shotOutcome == .wide, local >= shotImpactProgress {
+            shot = beat
+        } else if case .restart(_, _, .goalKick) = beat.action, local < restartCut, index > 0,
+                  beats[index - 1].action.shotOutcome == .wide {
+            shot = beats[index - 1]
+        } else { return nil }
+        let impact = shot.startProgress + (shot.endProgress - shot.startProgress) * shotImpactProgress
+        let age = max(0, (beat.startProgress + (beat.endProgress - beat.startProgress) * local - impact) * duration)
+        let end = shot.ballEnd
+        let dx = end.x - shot.ballStart.x
+        let dy = end.y - shot.ballStart.y
+        let t = min(1, age / 0.54)
+        let roll = 1 - pow(1 - t, 3)
+        let side = dx < 0 ? -1.0 : 1.0
+        let drift = max(-0.068, min(0.068, dy * 0.042 / max(0.06, abs(dx))))
+        let point = PitchPoint(x: end.x + side * 0.042 * roll, y: end.y + drift * roll)
+        let bounce = age < 0.24 ? age / 0.24 : min(1, (age - 0.24) / 0.14)
+        return BallSample(point: point, height: (age < 0.24 ? 0.145 : 0.035) * 4 * bounce * (1 - bounce))
+    }
+
+    private static func ballOpacity(_ action: MatchAction, local: Double, live: Bool) -> Double {
+        if live, case let .restart(_, _, reason) = action, reason != .kickoffAfterGoal { return 1 }
         guard action.isRestart else { return 1 }
         // Hide only the reset. The ball is already visible under the boot
         // when the next pass leaves, even on a long restart.

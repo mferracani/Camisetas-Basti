@@ -1197,7 +1197,9 @@ private struct MatchTimelineBuilder<R: RandomNumberGenerator> {
         case .saved:
             return PitchPoint(x: keeperX, y: 0.50 + laneOffset)
         case .wide:
-            return PitchPoint(x: goalX, y: Int(shot.minute).isMultiple(of: 2) ? 0.27 : 0.73)
+            // The whole ball must clear the chalk, beyond either post.
+            return PitchPoint(x: shot.side == .home ? 1.012 : -0.012,
+                              y: Int(shot.minute).isMultiple(of: 2) ? 0.30 : 0.70)
         case .blocked:
             let blocker = position(of: MatchPlayerRef(side: shot.side.opponent, index: 3))
             if shot.setPiece == .freeKick { return blocker }
@@ -1253,6 +1255,13 @@ private struct MatchTimelineBuilder<R: RandomNumberGenerator> {
             if weights[..<firstShot].reduce(0, +) + padding < 0.30 * (weights.reduce(0, +) + padding) {
                 weights[0] += padding
             }
+        }
+        // Reserve screen time for the exit and the keeper's restart. Keep
+        // the match length, event order and scoring clock unchanged.
+        let unit = weights.reduce(0, +) / MatchMotionTimeline.broadcastDuration
+        for (i, draft) in drafts.enumerated() {
+            if draft.action.shotOutcome == .wide { weights[i] = max(weights[i], 1.20 * unit) }
+            if case .restart(_, _, .goalKick) = draft.action { weights[i] = max(weights[i], 1.52 * unit) }
         }
         let totalWeight = weights.reduce(0, +)
         guard totalWeight > 0 else { return [] }

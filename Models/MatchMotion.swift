@@ -14,13 +14,14 @@ struct MatchPlayerMotion: Equatable {
 /// ramps lead into a steady cruise; arc length, not render ticks, drives feet.
 struct MatchMotionTimeline {
     static let playbackDuration = 110.0
+    static let broadcastDuration = playbackDuration * 0.90
     let beats: [MatchBeat]
     private var tracks: [[Curve]] = []
-    private static let samples = 24
+    private static let samples = 48
 
     init(beats: [MatchBeat]) {
         self.beats = beats
-        var distance = Array(repeating: 0.0, count: 22)
+        var phase = Array(repeating: 0.0, count: 22)
         var heading = (0..<22).map { $0 < 11 ? 0.0 : Double.pi }
         for (beatIndex, beat) in beats.enumerated() {
             var players: [Curve] = []
@@ -33,10 +34,19 @@ struct MatchMotionTimeline {
                     ? Self.join(beats[beatIndex - 1], beat, player: player) : PitchPoint(x: 0, y: 0)
                 let endVelocity = beatIndex + 1 < beats.count
                     ? Self.join(beat, beats[beatIndex + 1], player: player) : PitchPoint(x: 0, y: 0)
+                // Compress the middle of a run, never the join or the kick.
+                // Give each runner a slightly different takeoff. A receiver
+                // breaks early, a marker reacts a fraction later.
+                let metres = MatchPitchLayout.visualDistance(ends.0, ends.1) * 105
+                let cruise = metres / max(0.01, span * Self.broadcastDuration * 0.86)
+                let burst = window == (0, 1) && player.index != 0
+                    ? min(0.78, max(0, 8.15 / max(1, cruise) - 1)) * Self.smooth(metres / 2.4) : 0
+                let bias = beat.action.endingBallOwner == player ? 0.064 :
+                    (player.side == beat.possessionBefore ? 0.024 : -0.042)
                 players.append(Curve(start: ends.0, end: ends.1,
                                   tangentStart: PitchPoint(x: startVelocity.x * span, y: startVelocity.y * span),
                                   tangentEnd: PitchPoint(x: endVelocity.x * span, y: endVelocity.y * span),
-                                  window: window, span: span))
+                                  window: window, span: span, burst: burst, bias: bias))
             }
             Self.planPassingLanes(&players, owner: beat.action.endingBallOwner)
             for slot in players.indices {
@@ -50,7 +60,13 @@ struct MatchMotionTimeline {
                 for step in 0...Self.samples {
                     let local = Double(step) / Double(Self.samples)
                     let point = curve.point(local)
-                    distance[slot] += MatchPitchLayout.visualDistance(last, point)
+                    // Integrate strides, not just distance. Short steps at a
+                    // jog lengthen into a sprint. No distance means no footfall.
+                    let metres = MatchPitchLayout.visualDistance(last, point) * 105
+                    let dt = span * Self.broadcastDuration / Double(Self.samples)
+                    let pace = metres / max(0.00001, dt)
+                    let strideLength = 0.76 + 0.354 * pace
+                    phase[slot] += metres / strideLength * 2 * .pi
                     let velocity = curve.derivative(local)
                     var target = hypot(velocity.x, velocity.y) > 0.00001
                         ? atan2(velocity.y / MatchPitchLayout.aspectRatio, velocity.x) : heading[slot]
@@ -67,10 +83,9 @@ struct MatchMotionTimeline {
                         }
                     }
                     if step > 0 {
-                        let dt = span * 100 / Double(Self.samples)
                         heading[slot] += Self.angleDelta(heading[slot], target) * (1 - exp(-dt / 0.12))
                     }
-                    curve.distances.append(distance[slot])
+                    curve.phases.append(phase[slot])
                     curve.headings.append(heading[slot])
                     last = point
                 }
@@ -102,7 +117,7 @@ struct MatchMotionTimeline {
         let turn = (curve.sample(curve.headings, min(1, local + 0.025))
                     - curve.sample(curve.headings, max(0, local - 0.025))) / max(0.05, curve.span * duration * 0.05)
         return MatchPlayerMotion(heading: heading, speed: speed,
-                                 gaitPhase: curve.sample(curve.distances, local) / 0.055 * .pi * 2 + Double(slot) * 1.71,
+                                 gaitPhase: curve.sample(curve.phases, local) + Double(slot) * 1.71,
                                  turn: min(1, max(-1, turn * 0.12)))
     }
 
@@ -232,8 +247,10 @@ struct MatchMotionTimeline {
         let tangentEnd: PitchPoint
         let window: (Double, Double)
         let span: Double
+        var burst: Double
+        let bias: Double
         var avoidance = PitchPoint(x: 0, y: 0)
-        var distances: [Double] = []
+        var phases: [Double] = []
         var headings: [Double] = []
 
         func point(_ local: Double) -> PitchPoint {
@@ -249,8 +266,19 @@ struct MatchMotionTimeline {
             return 64 * t * t * t * pow(1 - t, 3)
         }
 
+        // This pulse and its first two derivatives vanish at both ends.
+        // The derivative below is also used by feet, turns and speed limits.
+        private func runClock(_ t: Double) -> (time: Double, rate: Double) {
+            guard burst > 0 else { return (t, 1) }
+            let q = t * (1 - t)
+            let bell = 64 * q * q * q
+            let slope = 192 * q * q * (1 - 2 * t)
+            let shift = t - 0.5 + bias
+            return (t + burst * shift * bell, 1 + burst * (bell + shift * slope))
+        }
+
         private func basePoint(_ local: Double) -> PitchPoint {
-            let t = min(1, max(0, (local - window.0) / (window.1 - window.0)))
+            let t = runClock(min(1, max(0, (local - window.0) / (window.1 - window.0)))).time
             let cruise = cruiseVelocity
             if t < ramp {
                 let area = ramp * integratedRamp(t / ramp)
@@ -268,15 +296,17 @@ struct MatchMotionTimeline {
 
         func derivative(_ local: Double, excludingBend: Bool = false) -> PitchPoint {
             guard local >= window.0, local <= window.1 else { return PitchPoint(x: 0, y: 0) }
-            let t = (local - window.0) / (window.1 - window.0)
+            let raw = (local - window.0) / (window.1 - window.0)
+            let clock = runClock(raw)
+            let t = clock.time
             let cruise = cruiseVelocity
             let velocity = t < ramp ? tangentStart.interpolated(to: cruise, progress: MatchMotionTimeline.smooth(t / ramp))
                 : t > 1 - ramp ? tangentEnd.interpolated(to: cruise, progress: MatchMotionTimeline.smooth((1 - t) / ramp))
                 : cruise
             let scale = 1 / (window.1 - window.0)
-            let bendRate = excludingBend ? 0 : 192 * t * t * (1 - t) * (1 - t) * (1 - 2 * t)
-            return PitchPoint(x: (velocity.x + avoidance.x * bendRate) * scale,
-                              y: (velocity.y + avoidance.y * bendRate) * scale)
+            let bendRate = excludingBend ? 0 : 192 * raw * raw * (1 - raw) * (1 - raw) * (1 - 2 * raw)
+            return PitchPoint(x: (velocity.x * clock.rate + avoidance.x * bendRate) * scale,
+                              y: (velocity.y * clock.rate + avoidance.y * bendRate) * scale)
         }
 
         private var ramp: Double { 0.14 }
@@ -297,6 +327,10 @@ struct MatchMotionTimeline {
                     return hypot(v.x, v.y / MatchPitchLayout.aspectRatio) / max(0.00001, span * duration)
                 }.max() ?? 0
                 if peak <= 0.097 { return }
+                if burst > 0.08 {
+                    burst *= 0.6
+                    continue
+                }
                 avoidance = PitchPoint(x: avoidance.x * 0.8, y: avoidance.y * 0.8)
             }
         }

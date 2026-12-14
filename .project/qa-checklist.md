@@ -1,5 +1,12 @@
 # QA Checklist — Camisetas Basti
 
+## Ritmo y pelota · 14 de diciembre de 2026
+
+- [x] 74 XCTest de lógica y presentación en paquete aislado en macOS, incluidos tres casos nuevos. Se cubren aceleración y cadencia, recepciones anticipadas sin salto, continuidad después de recuperaciones y salida visible por ambos arcos en 16 partidos. Se mantienen los límites de velocidad y separación.
+- [x] Revisión de secuencias generadas con SwiftUI a 60 cuadros por segundo. Misma contra antes y después, remate afuera, saque de arco, centro y gol. Es una reproducción local, sin medición de rendimiento del dispositivo.
+- [x] Análisis sintáctico de la app y verificación Swift 6 para iOS Simulator del modelo y dibujo de cancha en Debug y Release. Para comprobar tipos de la app completa se usó una copia temporal con alias del property wrapper SwiftUI.State porque el entorno impidió ejecutar la macro de Xcode. El alias no integra el código del proyecto.
+- [ ] En iPad, confirmar el ritmo real y los apoyos, especialmente en paredes y recuperaciones. Ver la salida por ambos arcos en cámara general y pelota parada. Repetir desde AFUERA hasta el saque. Probar pausa, cambios, audio, segundo plano y Reducir movimiento. Confirmar resultado y avance único de la llave.
+
 ## Incremento juego colectivo — 2026-09-07
 
 - [x] 81 unitarios sin fallos: paredes con devolución adelantada, pases en movimiento, líneas de intercepción, contraataques con apoyos, variedad y duelos ganados/perdidos; regresiones de kits, marcador, pelota parada y persistencia.

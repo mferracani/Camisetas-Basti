@@ -8,6 +8,14 @@ match-play-candidate
 - [x] Gate 2: UX aprobado
 - [x] Gate 3: Build completo
 
+## Movimiento y pelota en juego · 14 de diciembre de 2026
+
+Candidato posterior a la prueba en iPad de la versión 19. Base c03d098, rama `codex/basti-ritmo-y-pelota`.
+
+- Se mantiene el partido automático de 99 segundos. El receptor acelera antes que la marca, la zancada se adapta a la velocidad y la postura anticipa el control. Los pases cortos pueden llegar antes. El primer toque, el giro y los apoyos usan el mismo reloj que la repetición.
+- En la cámara del partido, los remates desviados cruzan la línea, pican y siguen visibles fuera de la cancha hasta el corte al saque de arco. En una atajada o un bloqueo, el jugador que recupera mantiene la posesión visible. Se conserva el modo discreto de Reducir movimiento.
+- Seguridad y QA registrados en sus documentos. 74 pruebas de macOS en verde, con video comparativo y verificación de tipos del campo para iOS. Pendiente validar la aplicación completa en Xcode y el rendimiento real en iPad. Sin firma ni distribución de esta iteración.
+
 ## Remates y escudos · 14 de diciembre de 2026
 
 Candidato de prueba sobre 49a7dae en `codex/copa-basti-camaras`.

@@ -2,6 +2,116 @@ import XCTest
 @testable import Camisetas_Basti
 
 final class MatchSimulationFactoryTests: XCTestCase {
+    func testWideShotsRollBeyondBothGoalLinesAndStayVisibleUntilTheCut() throws {
+        let duration = MatchMotionTimeline.broadcastDuration
+        var left = false, right = false
+        for seed in 0..<16 {
+            let beats = try presentationSimulation(seed: UInt64(seed)).beats
+            let motion = MatchMotionTimeline(beats: beats)
+            func frame(_ progress: Double) throws -> MatchPresentationFrame {
+                try XCTUnwrap(MatchPresentation.frame(beats: beats, progress: progress,
+                    motion: motion, duration: duration, broadcast: true))
+            }
+            for (shot, restart) in zip(beats, beats.dropFirst()) where shot.action.shotOutcome == .wide {
+                guard case let .restart(keeper, _, .goalKick) = restart.action else {
+                    return XCTFail("A wide shot must lead to a goal kick")
+                }
+                let hit = shot.startProgress + (shot.endProgress - shot.startProgress) * MatchPresentation.shotImpactProgress
+                let cut = restart.startProgress + (restart.endProgress - restart.startProgress) * MatchPresentation.restartCut
+                XCTAssertGreaterThan((cut - hit) * duration, 0.65)
+                let direction = -keeper.side.attackDirection
+                left = left || direction < 0
+                right = right || direction > 0
+                let line = direction > 0 ? 1.0 : 0.0
+                var beyond = 0.0
+                for tick in 1...40 {
+                    let sample = try frame(hit + (cut - hit) * Double(tick) / 41)
+                    let distance = (sample.ball.x - line) * direction
+                    XCTAssertTrue(sample.isWide)
+                    XCTAssertEqual(sample.ballOpacity, 1)
+                    XCTAssertNil(sample.ballOwner)
+                    XCTAssertGreaterThan(distance, 0.01)
+                    XCTAssertGreaterThanOrEqual(distance + 1e-8, beyond)
+                    XCTAssertGreaterThan(abs(sample.ball.y - 0.5), 0.12)
+                    beyond = distance
+                }
+                XCTAssertGreaterThan(beyond, 0.045)
+                XCTAssertGreaterThan(try frame(hit + 0.12 / duration).ballHeight, 0.10)
+                let before = try frame(shot.endProgress - 1e-9)
+                let after = try frame(restart.startProgress)
+                XCTAssertLessThan(before.ball.distance(to: after.ball), 0.00001)
+                XCTAssertEqual(before.ballHeight, after.ballHeight, accuracy: 0.00001)
+                let ready = try frame(cut + 1e-8)
+                XCTAssertFalse(ready.isWide)
+                XCTAssertEqual(ready.ballOwner, keeper)
+                XCTAssertEqual(ready.ballOpacity, 1)
+            }
+        }
+        XCTAssertTrue(left && right)
+    }
+
+    func testShortPassesArriveEarlyWithoutAJumpAndRecoveriesStayVisible() throws {
+        var early = 0, recoveries = 0
+        for seed in 0..<6 {
+            let beats = try presentationSimulation(seed: UInt64(seed)).beats
+            let motion = MatchMotionTimeline(beats: beats)
+            for beat in beats {
+                func sample(_ t: Double) throws -> MatchPresentationFrame {
+                    let progress = beat.startProgress + t * (beat.endProgress - beat.startProgress)
+                    return try XCTUnwrap(MatchPresentation.frame(beats: beats, progress: progress, motion: motion,
+                        duration: MatchMotionTimeline.broadcastDuration, broadcast: true))
+                }
+                switch beat.action {
+                case let .pass(_, receiver):
+                    let arrival = try XCTUnwrap(MatchPresentation.reception(beat))
+                    if arrival < 0.80 { early += 1 }
+                    let incoming = try sample(arrival - 1e-7)
+                    let received = try sample(arrival + 1e-7)
+                    XCTAssertNil(incoming.ballOwner)
+                    XCTAssertEqual(received.ballOwner, receiver)
+                    XCTAssertLessThan(incoming.ball.distance(to: received.ball), 0.00001)
+                    XCTAssertEqual(received.ballHeight, 0)
+                    XCTAssertTrue(received.trail.isEmpty)
+                case let .restart(player, _, reason) where reason == .goalkeeperPossession || reason == .clearance:
+                    recoveries += 1
+                    for t in [0.01, 0.30, 0.43, 0.50, 0.57] {
+                        let f = try sample(t)
+                        XCTAssertEqual(f.ballOpacity, 1)
+                        XCTAssertEqual(f.ballOwner, player)
+                    }
+                default: break
+                }
+            }
+        }
+        XCTAssertGreaterThan(early, 5)
+        XCTAssertGreaterThan(recoveries, 5)
+    }
+
+    func testRunnersAccelerateAndCompleteDistinctStrides() throws {
+        let beats = try presentationSimulation(seed: 21).beats
+        let motion = MatchMotionTimeline(beats: beats)
+        let duration = MatchMotionTimeline.broadcastDuration
+        var bursts = 0
+        for beat in beats where beat.action.isPass {
+            for side in [MatchSide.home, .away] {
+                for slot in 1..<11 {
+                    let player = MatchPlayerRef(side: side, index: slot)
+                    func pose(_ t: Double) -> MatchPlayerMotion {
+                        motion.player(player, beatIndex: beat.id, local: t, duration: duration)
+                    }
+                    let peak = pose(0.5).speed
+                    guard peak > 0.05, peak > 1.35 * max(pose(0.2).speed, pose(0.8).speed) else { continue }
+                    let dt = (beat.endProgress - beat.startProgress) * 0.2 * duration
+                    let cycles = (pose(0.6).gaitPhase - pose(0.4).gaitPhase) / (2 * Double.pi * dt)
+                    XCTAssertGreaterThan(cycles, 1.65)
+                    XCTAssertLessThan(cycles, 2.55)
+                    bursts += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(bursts, 20)
+    }
+
     func testBroadcastSetPiecesShareKickAndImpactWithAudioAndScore() throws {
         let home = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_argentina"))
         let away = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_brazil"))

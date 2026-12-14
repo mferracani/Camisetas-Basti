@@ -25,6 +25,15 @@ struct MatchPitchView: View {
         return MatchGoalMoment(scorer: scorer, age: age, supported: scorer.side == supportedSide)
     }
 
+    private var featuredPlayer: MatchPlayerRef? {
+        guard let frame else { return nil }
+        if frame.isWide, case .restart = frame.beat.action, frame.beat.id > 0,
+           beats.indices.contains(frame.beat.id - 1) {
+            return beats[frame.beat.id - 1].action.primaryPlayer
+        }
+        return frame.ballOwner ?? frame.beat.action.primaryPlayer
+    }
+
     // An in-flight strike and its celebration stay credited to the kicker,
     // even if a substitution is confirmed while the ball is travelling.
     private func lineupTime(_ goal: MatchGoalMoment?) -> Double {
@@ -85,7 +94,7 @@ struct MatchPitchView: View {
                     }
                     painter.drawBall(in: &context, frame: frame)
                 }
-                if let ref = moment?.scorer ?? frame?.ballOwner ?? frame?.beat.action.primaryPlayer {
+                if let ref = moment?.scorer ?? featuredPlayer {
                     let kit = ref.side == .home ? styles.0 : styles.1
                     if kit.players.indices.contains(ref.index) {
                         MatchNameTag(player: kit.players[ref.index], team: ref.side == .home ? home : away)
@@ -97,6 +106,9 @@ struct MatchPitchView: View {
                     goalBanner(moment, kit: moment.side == .home ? styles.0 : styles.1)
                         .scaleEffect(min(1.05, geo.size.height / 650))
                         .position(x: geo.size.width / 2, y: geo.size.height * 0.098)
+                } else if frame?.isWide == true {
+                    outcomeBadge(.wide)
+                        .position(x: geo.size.width / 2, y: geo.size.height * 0.15)
                 } else if let frame, let outcome = frame.beat.action.shotOutcome,
                           frame.localProgress >= MatchPresentation.shotImpactProgress {
                     outcomeBadge(outcome)
@@ -155,8 +167,8 @@ struct MatchPitchView: View {
     }
 
     private func outcomeBadge(_ outcome: MatchShotOutcome) -> some View {
-        let label: String = outcome == .saved ? "¡QUÉ ATAJADA!" : outcome == .wide ? "¡CERQUITA!" : "¡BLOQUEÓ!"
-        let icon = outcome == .saved ? "hand.raised.fill" : outcome == .wide ? "arrow.up.right" : "shield.fill"
+        let label: String = outcome == .saved ? "¡QUÉ ATAJADA!" : outcome == .wide ? "¡AFUERA!" : "¡BLOQUEÓ!"
+        let icon = outcome == .saved ? "hand.raised.fill" : outcome == .wide ? "sportscourt.fill" : "shield.fill"
         return Label(label, systemImage: icon)
             .font(.system(size: 18, weight: .black, design: .rounded)).foregroundColor(.white)
             .padding(.horizontal, 20).padding(.vertical, 11)
@@ -509,7 +521,9 @@ private struct MatchPitchPainter {
         let runIn = MatchMotionTimeline.smooth(frame.localProgress / 0.055)
             * (1 - MatchMotionTimeline.smooth((frame.localProgress - 0.22) / 0.10))
         let staged = isEndView && forcedLook != nil
-        let running = reduceMotion ? 0 : approaching ? runIn : staged ? 0 : min(1, pose.speed / 0.07)
+        let effort = MatchMotionTimeline.smooth(pose.speed / 0.038)
+        let running = reduceMotion ? 0 : approaching ? runIn : staged ? 0 : sqrt(effort)
+        let sprint = MatchMotionTimeline.smooth((pose.speed - 0.027) / 0.045)
         let hero = moment?.scorer == player
         let celebrates = moment?.side == player.side && (hero || player.index >= 6)
         let delay = hero ? 0 : 0.20 + Double(10 - player.index) * 0.09
@@ -519,14 +533,30 @@ private struct MatchPitchPainter {
         let glide = reduceMotion ? 0 : MatchMotionTimeline.smooth((age - 0.90) / 0.45)
         let flight = min(1, age / (hero ? 0.73 : 0.52))
         let leap = !reduceMotion && celebrates ? 4 * flight * (1 - flight) : 0
+        // Open to the incoming ball and give with it on the near boot.
+        // Include defenders stepping in to take possession.
+        let seconds = max(0.1, (frame.beat.endProgress - frame.beat.startProgress) * duration)
+        var control = 0.0
+        if broadcast, !isEndView, moment == nil, frame.beat.action.endingBallOwner == player,
+           let arrival = MatchPresentation.reception(frame.beat) {
+            let age = (frame.localProgress - arrival) * seconds
+            let settle = min(0.24, (1 - arrival) * seconds)
+            control = MatchMotionTimeline.smooth((age + 0.26) / 0.26)
+                * (1 - MatchMotionTimeline.smooth(age / settle))
+        }
         let baseHeading = forcedLook ?? (heroTime == nil ? pose.heading + angleOffset : Double.pi / 2)
         let faceCrowd = atan2(cos(baseHeading), sin(baseHeading))
         let rotation = (strike?.heading ?? baseHeading) - baseHeading
-        let heading = baseHeading + faceCrowd * cheer
+        // Use a continuous lateral component so a ball arriving from
+        // directly behind cannot flip the torso between consecutive frames.
+        let passY = frame.beat.ballStart.y - frame.beat.ballEnd.y
+        let passX = frame.beat.ballStart.x - frame.beat.ballEnd.x
+        let incoming = control > 0 ? atan2(passY / MatchPitchLayout.aspectRatio, passX) : 0
+        let opening = control > 0 ? 1.12 * sin(incoming - baseHeading) * control : 0
+        let heading = baseHeading + faceCrowd * cheer + opening
             + atan2(sin(rotation), cos(rotation)) * (strike?.weight ?? 0)
         let forward = CGPoint(x: cos(heading), y: sin(heading))
         let isKeeper = player.index == 0
-        let seconds = max(0.1, (frame.beat.endProgress - frame.beat.startProgress) * duration)
         let plant = strike?.weight ?? 0
         let swing = strike?.extensionAmount ?? 0
         let inWall = frame.beat.setPiece == .freeKick && (1...3).contains(player.index)
@@ -614,6 +644,11 @@ private struct MatchPitchPainter {
                        style: StrokeStyle(lineWidth: 1.4, dash: player.side == .home ? [] : [2, 3]))
         }
         let supporting = moment == nil && (frame.beat.action.receiver == player || frame.beat.action.defender == player)
+        if control > 0, !active, !frame.isWide {
+            ctx.stroke(Path(ellipseIn: CGRect(x: -14, y: -4, width: 28, height: 11)),
+                       with: .color(.white.opacity(0.82 * control)),
+                       style: StrokeStyle(lineWidth: 1.65, dash: [4, 3]))
+        }
         if heroTime == nil && (active || (supporting && !broadcast)) {
             let color: Color = active ? Color(hex: "#FFEA5F") : frame.beat.action.defender == player
                 ? Color(hex: "#FF7B3D") : Color(hex: "#FFC93C")
@@ -646,18 +681,18 @@ private struct MatchPitchPainter {
         }
         let close = scale >= 1.85
         let courage = hero ? cheer : 0
-        let drive = running * (1 - plant) * (1 - dive) * (1 - leap)
+        let drive = running * (1 - control * 0.80) * (1 - plant) * (1 - dive) * (1 - leap)
         let runUp = MatchMotionTimeline.smooth(frame.localProgress / 0.26)
         let phase = heroTime.map { $0 * 11 } ?? (approaching ? 16 * (runUp - 1) : pose.gaitPhase)
         let stride = cos(phase) * drive
         let waiting = isEndView && frame.beat.setPiece != nil && frame.beat.action.primaryPlayer == player
         let poise = waiting ? (1 - running) * (1 - plant) * (1 - cheer) : 0
         let breath = reduceMotion ? 0 : sin(time * 3.5) * poise
-        let bob = (0.22 + 0.52 * cos(phase * 2)) * drive
+        let bob = (0.30 + (0.76 + 0.34 * sprint) * cos(phase * 2)) * drive
         let strongSide = strike?.leg ?? (isEndView && forcedLook != nil && !isKeeper ? (forward.x > 0 ? 1.0 : -1.0) : 1.0)
-        let tilt = forward.x * (0.21 * drive + 0.13 * swing * plant) + pose.turn * drive * 0.10
+        let tilt = forward.x * ((0.25 + sprint * 0.12) * drive + 0.13 * swing * plant) + pose.turn * drive * 0.16
             - courage * (1 - glide) * 0.14 - strongSide * plant * 0.13 + 0.045 * stride + strongSide * (0.06 * poise + 0.015 * breath)
-        let yaw = heading - 0.28 * stride + strongSide * (swing * plant * 0.36 + 0.23 * poise)
+        let yaw = heading - 0.34 * stride + strongSide * (swing * plant * 0.36 + 0.23 * poise)
         let facing = CGPoint(x: cos(yaw), y: sin(yaw))
         let width = 0.70 + 0.30 * abs(facing.y)
         let farSide = forward.x >= 0 ? -1.0 : 1.0
@@ -665,7 +700,7 @@ private struct MatchPitchPainter {
         let ready = isKeeper ? (1 - dive) : 0
         // Keep left and right limbs on their own side as the keeper rotates.
         let diveAcross = forward.y >= 0 ? -1.0 : 1.0
-        let pelvicHeight = 14.4 + bob - ready * 1.3 - 0.57 * plant + 0.11 * breath
+        let pelvicHeight = 14.4 + bob - control * 1.45 - ready * 1.3 - 0.57 * plant + 0.11 * breath
         let balance = 0.55 * sin(phase) * drive - strongSide * (plant + 0.5 * poise)
         let ink = isKeeper ? Color.white : kit.ink
         let edge = Color(hex: "#102338")
@@ -689,16 +724,20 @@ private struct MatchPitchPainter {
         let boot = Self.boots[player.index % Self.boots.count]
         for side in [farSide, -farSide] {
             let cycle = phase + (side < 0 ? 0 : .pi)
-            let recovery = max(0, sin(cycle + 0.42))
+            // Fold the heel immediately after push-off, then lead with the
+            // knee. Both boots briefly clear the ground between contacts.
+            let recovery = max(0, sin(cycle + 0.56))
+            let airborne = max(0, cos(phase * 2) + 0.15) * drive
             let isStriking = side == strongSide
             let kick = isStriking ? plant * swing : 0
             let rest = side * (1.7 + poise * 0.87) * (1 - running) * (1 - plant) * (1 - dive)
             let extensionReach = swing < 0 ? swing * 9.9 : 12.12 * swing
             let driveReach = isStriking ? plant * extensionReach : 0
-            let reach = side * stride * 8.5 + rest + driveReach - side * leap * 4.2
+            let trap = side == (passY >= 0 ? 1.0 : -1.0) ? control : 0
+            let reach = 5.3 * trap + side * stride * (7.4 + 2.05 * sprint) + rest + driveReach - side * leap * 4.2
             let strikeLift = swing < 0 ? 0.25 + 8.8 * swing * swing : 0.25 + 5.64 * swing * swing
-            let lift = recovery * recovery * 6.9 * drive + (isStriking ? plant * strikeLift : 0) + leap * (side > 0 ? 5 : 1)
-            let spread = 3.34 + 1.1 * ready - 1.5 * drive + (isStriking ? 0.65 : -1.6) * plant
+            let lift = recovery * (5.6 + 2.2 * sprint) * drive + airborne * 1.58 + (isStriking ? plant * strikeLift : 0) + leap * (side > 0 ? 5 : 1)
+            let spread = 3.34 + 2.5 * trap + 1.1 * ready - 1.5 * drive + (isStriking ? 0.65 : -1.6) * plant
             let hipHeight = pelvicHeight + side * stride * 0.35
             let ankleHeight = lift + 1.39
             let drop = hipHeight - ankleHeight
@@ -735,16 +774,16 @@ private struct MatchPitchPainter {
         let shoulders = CGPoint(x: waist.x + sin(tilt) * 9.45, y: waist.y - cos(tilt) * 9.45 - 0.15 * breath)
         let chest = 1.0 + courage * 0.03
         func arm(_ side: Double) {
-            let counter = -side * stride
-            let swingArm = counter * 5.1 - side * strongSide * plant * 3.4
+            let counter = -side * cos(phase - 0.16) * drive
+            let swingArm = counter * (5.9 + 1.35 * sprint) - side * strongSide * plant * 3.4
             let shoulderX = side * (-4.46 * facing.y * (1 - dive) + dive * 4.46 * diveAcross)
             let shoulder = CGPoint(x: shoulders.x + shoulderX,
                                     y: shoulders.y + side * facing.x * depth * 3.4 + shoulderX * tilt)
             let poisedArm = poise * side * strongSide
-            let flare = 6.78 + 1.55 * ready + 3.3 * plant + 0.93 * drive + 0.52 * poisedArm
-            let bend = 2.2 * drive + 1.7 * ready + 1.3 * plant + 0.33 * poise
+            let flare = 6.78 + control * 2.5 + 1.55 * ready + 3.3 * plant + 0.93 * drive + 0.52 * poisedArm
+            let bend = (3.0 + 0.55 * sprint) * drive + 1.7 * ready + 1.3 * plant + 0.33 * poise
             var elbow = bodyPoint(side * flare + balance, pelvicHeight + 3.3 + bend * 0.43, swingArm - 1.0)
-            var hand = bodyPoint(side * (flare + 0.38 - 1.41 * poisedArm + 0.58 * drive) + balance, pelvicHeight - 2.0 + bend * 1.95 + counter * 3.4 + 0.64 * poisedArm, swingArm + 1.55 + bend)
+            var hand = bodyPoint(side * (flare + 0.38 - 1.41 * poisedArm + 0.58 * drive) + balance, pelvicHeight - 2.0 + bend * 1.95 + counter * 4.3 + 0.64 * poisedArm, swingArm + 1.55 + bend)
             if dive > 0 {
                 let outside = side * diveAcross
                 let extensionPhase = 4 * dive * (1 - dive)
@@ -1209,7 +1248,10 @@ private struct MatchBroadcast {
             let advance = setup ? MatchMotionTimeline.smooth((frame.localProgress - 0.62) / 0.38) : 1
             let flight = setup ? 0 : moment != nil ? 1 : MatchMotionTimeline.smooth((frame.localProgress - 0.24) / 0.65)
             let lens = (pen ? 53.0 : 29.0) * (0.94 + advance * 0.06 + flight * 0.14)
-            return Camera(focus: (pen ? -0.35 : 0.2) * side, base: pen ? 260 : 224, lens: lens,
+            // On an off-target penalty the ball can pass beyond the
+            // close lens. Pan with the shot as it leaves the taker's foot.
+            let follow = b.action.shotOutcome == .wide && pen ? (b.ballEnd.y - 0.5) * 17 * flight : 0
+            return Camera(focus: ((pen ? -0.35 : 0.2) + follow) * side, base: pen ? 260 : 224, lens: lens,
                           distance: pen ? 27 : 62, pitch: pen ? 0.148 : 0.142, end: side, pan: yaw)
         }
         // A shutter longer than a pass filters the ball without delaying input.
@@ -1232,8 +1274,24 @@ private struct MatchBroadcast {
         }
         let cx = weight > 0 ? x / weight : frame.ball.x
         let cy = weight > 0 ? y / weight : frame.ball.y
-        let target = 27.0 * tanh((cx - 0.5) * 4.4)
-        return Camera(focus: target, base: 309 - 178 * (cy - 0.5), lens: 13.8 + 1.7 * abs(cx - 0.5),
+        var target = 27.0 * tanh((cx - 0.5) * 4.4)
+        // Lead the shot to include the full runoff strip, even at the near
+        // post. Hold this composition until the cut to the keeper's boot.
+        for i in max(0, index - 1)...min(beats.count - 1, index + 3) {
+            let shot = beats[i]
+            guard shot.action.shotOutcome == .wide, let shooter = shot.action.primaryPlayer else { continue }
+            let hit = (shot.startProgress + (shot.endProgress - shot.startProgress)
+                       * MatchPresentation.shotImpactProgress) * duration
+            if i < index && !frame.isWide { continue }
+            let lead = MatchMotionTimeline.smooth((time - hit + 1.20) / 1.05)
+            target += (31.5 * shooter.side.attackDirection - target) * lead
+        }
+        var lens = 13.8 + 1.7 * abs(cx - 0.5)
+        if case .restart(_, _, .goalKick) = b.action, !frame.isWide {
+            let pullback = MatchMotionTimeline.smooth((frame.localProgress - 0.58) / 0.42)
+            lens += 3.8 * (1 - pullback)
+        }
+        return Camera(focus: target, base: 309 - 178 * (cy - 0.5), lens: lens,
                       distance: 157, pitch: 0.57, end: 0, pan: 0)
     }
 

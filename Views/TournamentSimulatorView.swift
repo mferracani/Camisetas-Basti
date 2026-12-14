@@ -1730,11 +1730,11 @@ struct MatchSimulationModal: View {
             guard !started else { updatePlayback(); return }
             started = true
             // A slightly quicker match, with kick timing still measured in seconds.
-            duration = reduceMotion ? 100 : MatchMotionTimeline.playbackDuration * 0.90
+            duration = reduceMotion ? 100 : MatchMotionTimeline.broadcastDuration
             var initialElapsed = 0.0
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--match-preview") {
-                duration = reduceMotion ? 100 : MatchMotionTimeline.playbackDuration * 0.90
+                duration = reduceMotion ? 100 : MatchMotionTimeline.broadcastDuration
                 if let value = ProcessInfo.processInfo.environment["MATCH_PREVIEW_PROGRESS"], let initial = Double(value) {
                     initialElapsed = min(1, max(0, initial)) * duration
                 }
@@ -2014,7 +2014,7 @@ struct MatchSimulationModal: View {
             switch reason {
             case .kickoffAfterGoal: return "SACA DEL MEDIO"
             case .goalkeeperPossession: return "SALE JUGANDO EL ARQUERO"
-            case .goalKick: return "SAQUE DE ARCO"
+            case .goalKick: return local < MatchPresentation.restartCut ? "AFUERA" : "SAQUE DE ARCO"
             case .clearance: return "DESPEJA LA DEFENSA"
             }
         case .finalWhistle:
