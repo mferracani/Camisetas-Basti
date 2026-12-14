@@ -1,8 +1,28 @@
 import XCTest
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 @testable import Camisetas_Basti
 
 final class MatchKitStyleTests: XCTestCase {
+    func testEveryClubAndNationalTeamHasItsOwnCrest() throws {
+        let all = CAMI_DATA.teams.values.flatMap { $0 } + WorldCup2026Fixture.randomTeamPool.map { worldCupTeam(for: $0) }
+        var owners = [String: String]()
+        for team in all {
+            let name = try XCTUnwrap(team.crest.assetName, team.id)
+            XCTAssertFalse(name.isEmpty)
+            if let existing = owners[name] {
+                XCTAssertEqual(existing, team.id, "Shared badge " + name)
+            }
+            owners[name] = team.id
+            #if canImport(UIKit)
+            XCTAssertNotNil(UIImage(named: name), "Missing badge " + name)
+            #endif
+        }
+        XCTAssertEqual(owners.count, 153)
+    }
+
     func testAllPlayableTeamsIncludingFixtureAndRandomDrawHaveExplicitKits() {
         let catalog = CAMI_DATA.teams.values.flatMap { $0 }
         let fixtures = WorldCup2026Fixture.randomTeamPool

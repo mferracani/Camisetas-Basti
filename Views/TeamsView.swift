@@ -169,19 +169,9 @@ struct TeamCard: View {
 
     @ViewBuilder
     private var teamBadge: some View {
-        if isWorldCup {
-            Text(nationalFlag(for: team))
-                .font(.system(size: max(30, shirtSize * 0.32)))
-                .frame(width: shirtSize * 0.42, height: shirtSize * 0.42)
-                .background(Circle().fill(Color.white))
-                .overlay(Circle().stroke(Color(hex: "#E8E4DB"), lineWidth: 1.5))
-                .shadow(color: Color.black.opacity(0.12), radius: 5, x: 0, y: 3)
-        } else {
-            CrestView(crest: team.crest, size: shirtSize * 0.46)
-                .padding(shirtSize * 0.05)
-                .background(Circle().fill(Color.white))
-                .shadow(color: Color.black.opacity(0.12), radius: 5, x: 0, y: 3)
-        }
+        FootballBadge(crest: team.crest, size: shirtSize * 0.56,
+                      flag: isWorldCup ? nationalFlag(for: team) : nil)
+            .shadow(color: Color.black.opacity(0.12), radius: 5, x: 0, y: 3)
     }
 }
 

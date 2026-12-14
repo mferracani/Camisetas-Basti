@@ -1,16 +1,30 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 struct CrestView: View {
     let crest: Crest
     let size: CGFloat
 
+    // A missing or damaged asset must never turn a team into a blank button.
+    private func artwork(named name: String) -> Image? {
+        #if canImport(UIKit)
+        return UIImage(named: name).map { Image(uiImage: $0) }
+        #else
+        return NSImage(named: name).map { Image(nsImage: $0) }
+        #endif
+    }
+
     var body: some View {
-        let fill = Color(hex: crest.colors[0])
-        let stroke = Color(hex: crest.colors[1])
+        let fill = Color(hex: crest.colors.first ?? "#FFFFFF")
+        let stroke = Color(hex: crest.colors.dropFirst().first ?? "#102A44")
 
         ZStack {
-            if let assetName = crest.assetName {
-                Image(assetName)
+            if let name = crest.assetName, let image = artwork(named: name) {
+                image
                     .resizable()
                     .scaledToFit()
                     .shadow(color: Color.black.opacity(0.15), radius: 2, x: 0, y: 1)
@@ -121,5 +135,27 @@ struct Shield: Shape {
         )
         path.closeSubpath()
         return path
+    }
+}
+
+/// Keep flags as a second recognition cue without obscuring the crest.
+struct FootballBadge: View {
+    let crest: Crest
+    let size: CGFloat
+    var flag: String? = nil
+
+    var body: some View {
+        CrestView(crest: crest, size: size * 0.84)
+            .frame(width: size, height: size)
+            .background(Color.white, in: Circle())
+            .overlay(alignment: .bottomTrailing) {
+                if let flag, size >= 32 {
+                    Text(flag)
+                        .font(.system(size: size * 0.32))
+                        .padding(1)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 4))
+                        .offset(x: size * 0.08, y: size * 0.04)
+                }
+            }
     }
 }

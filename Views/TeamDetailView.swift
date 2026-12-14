@@ -98,12 +98,8 @@ struct TeamIdentityHeader: View {
                     .fill(Color.white)
                     .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 5)
 
-                if isWorldCup {
-                    Text(nationalFlag(for: team))
-                        .font(.system(size: size * 0.56))
-                } else {
-                    CrestView(crest: team.crest, size: size * 0.76)
-                }
+                FootballBadge(crest: team.crest, size: size * 0.9,
+                              flag: isWorldCup ? nationalFlag(for: team) : nil)
             }
             .frame(width: size, height: size)
 

@@ -8,6 +8,16 @@ match-play-candidate
 - [x] Gate 2: UX aprobado
 - [x] Gate 3: Build completo
 
+## Remates y escudos · 14 de diciembre de 2026
+
+Candidato de prueba sobre 49a7dae en `codex/copa-basti-camaras`.
+
+- En los pases y remates, la postura toma como referencia el punto de contacto al soltar la pelota. El botín acompaña el golpe sin perseguir el balón en vuelo. Se ajustaron el pie de apoyo, la recepción y la profundidad en las cámaras de penal y tiro libre, y el impacto en la tanda. Sin cambios en el resultado ni en la duración.
+- 89 clubes y 64 selecciones con escudo local. Se incorporaron 14 clubes argentinos y 64 selecciones al catálogo de imágenes. Se revisaron los 75 archivos anteriores para mejorar el encuadre y la legibilidad. Los escudos se usan en cancha, cambios, tablas, fixture, fichas y celebración. Hay una alternativa dibujada si la imagen falla. Se mantienen las banderas en los tamaños grandes de selección.
+- Verificación local en macOS. 71 pruebas de lógica y presentación sin fallos, incluida la continuidad del punto de impacto. Se validaron 153 PNG distintos, se revisaron renders de SwiftUI y se verificaron tipos con Swift 6 y el SDK de iOS Simulator en Debug y Release. La prueba de carga por UIImage requiere un host iOS.
+- El cambio usa recursos incluidos y no agrega accesos de red, datos personales ni permisos. Referencias de imágenes disponibles en el [registro parcial de fuentes](escudos-fuentes.md). Revisar derechos de los escudos antes de distribuir.
+- Próximo paso de QA en iPad. Probar en modo avión la carga de imágenes, el audio y la voz, la fluidez, VoiceOver, Reducir movimiento, repetición, vuelta desde segundo plano y avance único del ganador. Sin firma ni distribución.
+
 ## Planteles, cambios y liga corta · 14 de diciembre de 2026
 
 Segunda iteración sobre 8bf1552. Candidato para pruebas en iPad.

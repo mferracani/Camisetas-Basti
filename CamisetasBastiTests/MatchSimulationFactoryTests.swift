@@ -634,6 +634,38 @@ final class MatchSimulationFactoryTests: XCTestCase {
         XCTAssertEqual(before.ballRotation, after.ballRotation)
     }
 
+    func testBroadcastKeepsThePlantFootTargetFixedThroughRelease() throws {
+        let duration = 99.0
+        var covered = Set<String>()
+        for seed: UInt64 in [0, 1, 2, 3, 7, 21, 31, 73, 2026] {
+            let beats = try presentationSimulation(seed: seed).beats
+            let motion = MatchMotionTimeline(beats: beats)
+            for beat in beats {
+                guard let release = MatchPresentation.releaseTime(beat, duration: duration) else { continue }
+                let span = beat.endProgress - beat.startProgress
+                let kick = beat.startProgress + release * span
+                func sample(_ seconds: Double) throws -> MatchPresentationFrame {
+                    try XCTUnwrap(MatchPresentation.frame(beats: beats, progress: kick + seconds / duration,
+                                                          motion: motion, duration: duration, broadcast: true))
+                }
+                let contact = try sample(0)
+                let anchor = try XCTUnwrap(contact.strikeAnchor)
+                XCTAssertLessThan(contact.ball.distance(to: anchor), 0.000001)
+                for offset in [-0.015, 0.015] {
+                    let target = try XCTUnwrap(try sample(offset).strikeAnchor)
+                    XCTAssertLessThan(target.distance(to: anchor), 0.000001)
+                }
+                if beat.action.isShot, let kind = beat.setPiece {
+                    covered.insert(String(describing: kind))
+                    let windUp = try sample(-0.175)
+                    XCTAssertLessThan(windUp.ball.distance(to: anchor), 0.000001)
+                    XCTAssertGreaterThan(try sample(0.05).ball.distance(to: anchor), 0.001)
+                }
+            }
+        }
+        XCTAssertEqual(covered, ["penalty", "freeKick"])
+    }
+
     func testShotHasItsImpulseAtContactRatherThanAcceleratingInFlight() throws {
         let beat = try XCTUnwrap(try presentationSimulation(seed: 31).beats.first { $0.action.shotOutcome == .goal && $0.setPiece == nil })
         let release = try presentationFrame(beat, local: 0.26)

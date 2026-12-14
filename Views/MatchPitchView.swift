@@ -350,7 +350,57 @@ private struct MatchStadium: View {
     }
 }
 
+/// Camera-space stance in player units. The support foot stops next to the
+/// ball. The striking ankle passes through the tangent exactly at release.
+private struct KickPose {
+    let age: Double
+    let heading: Double
+    let leg: Double
+    let weight: Double
+
+    init(beat: MatchBeat, time: Double, duration: Double, end: Double) {
+        let span = (beat.endProgress - beat.startProgress) * duration
+        let release = MatchPresentation.releaseTime(beat, duration: duration) ?? 0
+        let dt = time - beat.startProgress * duration - release * span
+        age = dt
+        let dx = beat.ballEnd.x - beat.ballStart.x
+        let dy = (beat.ballEnd.y - beat.ballStart.y) / MatchPitchLayout.aspectRatio
+        leg = end == 0 ? (dx >= 0 ? 1 : -1) : end
+        heading = end == 0 ? atan2(dy, dx) : -.pi / 2 + end * 0.23
+        let set = min(0.28, span * release)
+        let exit = max(0.001, min(0.36, span * (1 - release)))
+        weight = MatchMotionTimeline.smooth((dt + set) / max(0.001, 0.77 * set))
+            * (1 - MatchMotionTimeline.smooth((dt / exit - 0.20) / 0.80))
+    }
+
+    // The instep accelerates through the ball instead of reaching the apex
+    // before contact. Rise is low on the way down, then follows the strike.
+    var extensionAmount: Double {
+        let s = MatchMotionTimeline.smooth
+        if age < -0.13 { return -s((age + 0.29) / 0.16) }
+        if age < 0.085 { return -1 + 2 * s((age + 0.13) / 0.215) }
+        return 1
+    }
+
+    static func stance(heading: Double, leg: Double, radius: Double, behind: Bool) -> CGPoint {
+        let x = cos(heading), y = sin(heading)
+        let depth = behind ? 0.23 : 0.40
+        let toe = min(1, abs(x - y * leg * 0.25))
+        let edge = 1.42 + 3.02 * toe
+        // At impact the ankle is 3.75 ahead of the hip, 2.18 above the turf.
+        // Bias nearly head-on strikes to the inside of the boot to keep it
+        // visible around the silhouette from the end-line camera.
+        let offsetX = -leg * 3.99 * y + x * 3.75
+        let offsetY = -2.18 + depth * (leg * 3.99 * x + y * 3.75)
+        let tangent = behind ? leg : x / max(0.65, abs(x))
+        let vertical = behind ? 0 : y * (1 - abs(tangent))
+        return CGPoint(x: offsetX + tangent * (radius + edge),
+                       y: offsetY + radius * 0.94 + vertical * (radius + 1.2))
+    }
+}
+
 private struct MatchPitchPainter {
+    var strike: KickPose? = nil
     var angleOffset: Double = 0
     var heroTime: Double? = nil
     var broadcast = false
@@ -471,26 +521,14 @@ private struct MatchPitchPainter {
         let leap = !reduceMotion && celebrates ? 4 * flight * (1 - flight) : 0
         let baseHeading = forcedLook ?? (heroTime == nil ? pose.heading + angleOffset : Double.pi / 2)
         let faceCrowd = atan2(cos(baseHeading), sin(baseHeading))
+        let rotation = (strike?.heading ?? baseHeading) - baseHeading
         let heading = baseHeading + faceCrowd * cheer
+            + atan2(sin(rotation), cos(rotation)) * (strike?.weight ?? 0)
         let forward = CGPoint(x: cos(heading), y: sin(heading))
         let isKeeper = player.index == 0
         let seconds = max(0.1, (frame.beat.endProgress - frame.beat.startProgress) * duration)
-        let contact = MatchMotionTimeline.contact(frame.beat.action)
-        // The televised run-up stretches the approach and compresses flight.
-        // Sample the kick in seconds so its follow-through survives the cut.
-        let kickAge: Double
-        if approaching, let release = MatchPresentation.releaseTime(frame.beat, duration: duration) {
-            kickAge = time - frame.beat.startProgress * duration - release * seconds
-        } else {
-            kickAge = contact.map { (frame.localProgress - $0) * seconds } ?? 10
-        }
-        let isKicker = frame.beat.action.primaryPlayer == player && contact != nil && !reduceMotion
-        let plant = isKicker ? MatchMotionTimeline.smooth((kickAge + 0.27) / 0.12)
-            * (1 - MatchMotionTimeline.smooth((kickAge - 0.09) / 0.25)) : 0
-        let swing: Double = !isKicker ? 0 : kickAge < -0.10
-            ? -MatchMotionTimeline.smooth((kickAge + 0.27) / 0.17)
-            : kickAge < 0.04 ? -1 + 2 * MatchMotionTimeline.smooth((kickAge + 0.10) / 0.14)
-            : 1 - MatchMotionTimeline.smooth((kickAge - 0.04) / 0.28)
+        let plant = strike?.weight ?? 0
+        let swing = strike?.extensionAmount ?? 0
         let inWall = frame.beat.setPiece == .freeKick && (1...3).contains(player.index)
             && frame.beat.action.primaryPlayer?.side != player.side && frame.beat.action.isShot
         let wallAge = (frame.localProgress - 0.29) * seconds
@@ -616,10 +654,10 @@ private struct MatchPitchPainter {
         let poise = waiting ? (1 - running) * (1 - plant) * (1 - cheer) : 0
         let breath = reduceMotion ? 0 : sin(time * 3.5) * poise
         let bob = (0.22 + 0.52 * cos(phase * 2)) * drive
-        let strongSide = isEndView ? player.side.attackDirection : 1.0
+        let strongSide = strike?.leg ?? (isEndView && forcedLook != nil && !isKeeper ? (forward.x > 0 ? 1.0 : -1.0) : 1.0)
         let tilt = forward.x * (0.21 * drive + 0.13 * swing * plant) + pose.turn * drive * 0.10
             - courage * (1 - glide) * 0.14 - strongSide * plant * 0.13 + 0.045 * stride + strongSide * (0.06 * poise + 0.015 * breath)
-        let yaw = heading - 0.28 * stride + strongSide * (swing * 0.36 + 0.23 * poise)
+        let yaw = heading - 0.28 * stride + strongSide * (swing * plant * 0.36 + 0.23 * poise)
         let facing = CGPoint(x: cos(yaw), y: sin(yaw))
         let width = 0.70 + 0.30 * abs(facing.y)
         let farSide = forward.x >= 0 ? -1.0 : 1.0
@@ -655,8 +693,11 @@ private struct MatchPitchPainter {
             let isStriking = side == strongSide
             let kick = isStriking ? plant * swing : 0
             let rest = side * (1.7 + poise * 0.87) * (1 - running) * (1 - plant) * (1 - dive)
-            let reach = side * stride * 8.5 + rest + kick * 12.1 - side * leap * 4.2
-            let lift = recovery * recovery * 6.9 * drive + max(-kick * 7.8, kick * 4.5) + leap * (side > 0 ? 5 : 1)
+            let extensionReach = swing < 0 ? swing * 9.9 : 12.12 * swing
+            let driveReach = isStriking ? plant * extensionReach : 0
+            let reach = side * stride * 8.5 + rest + driveReach - side * leap * 4.2
+            let strikeLift = swing < 0 ? 0.25 + 8.8 * swing * swing : 0.25 + 5.64 * swing * swing
+            let lift = recovery * recovery * 6.9 * drive + (isStriking ? plant * strikeLift : 0) + leap * (side > 0 ? 5 : 1)
             let spread = 3.34 + 1.1 * ready - 1.5 * drive + (isStriking ? 0.65 : -1.6) * plant
             let hipHeight = pelvicHeight + side * stride * 0.35
             let ankleHeight = lift + 1.39
@@ -1224,18 +1265,41 @@ private struct MatchBroadcast {
             }
         }
         order.sort { $0.2 < $1.2 }
+        // Once released, the ball travels away from the camera, behind the
+        // taker's leg. Keep it in front of the distant keeper and wall.
+        let taker = frame.beat.action.primaryPlayer
+        let contact = MatchMotionTimeline.contact(frame.beat.action)
+        // Approach from the open side of a free kick. Keep the same foot
+        // through setup, contact and follow-through so the taker never
+        // obscures the rising ball in this camera.
+        let leg: Double
+        if behind && frame.beat.setPiece == .freeKick {
+            leg = frame.beat.ballStart.y < 0.5 ? -cam.end : cam.end
+        } else { leg = cam.end }
+        let strike = contact.map { _ in KickPose(beat: frame.beat, time: time, duration: duration, end: leg) }
+        let drawBehindTaker = behind && strike != nil
+        if drawBehindTaker, let i = order.firstIndex(where: { $0.0 == taker }) {
+            order.append(order.remove(at: i))
+        }
+        var paintedBall = false
         for (ref,p,depth) in order {
             var pt = cam.point(p)
             var look: Double?
+            let k = cam.scale(behind && ref == taker ? cam.world(frame.beat.ballStart).1 + 1 : depth)
+            let scale = behind ? (ref.index == 0 ? cam.lens * 0.061 : k * 0.053) : k * 0.092
             if behind {
                 let shooter = frame.beat.action.primaryPlayer
                 let pen = frame.beat.setPiece == .penalty
                 if ref == shooter && frame.beat.setPiece != nil {
-                    look = -.pi / 2
+                    look = -.pi / 2 + leg * 0.23
                     let run = frame.beat.action.isShot ? MatchMotionTimeline.smooth(frame.localProgress / 0.26) : 0
                     let foot = cam.point(frame.beat.ballStart)
-                    pt.x = foot.x - cam.end * ((pen ? 109.0 : 83.0) * (1 - run) + 17)
-                    pt.y = foot.y + (pen ? 142 : 100) * (1 - run) + 6
+                    let radius = ballRadius(cam, at: frame.beat.ballStart)
+                    let step = KickPose.stance(heading: -.pi / 2 + leg * 0.23,
+                                              leg: leg, radius: radius / scale, behind: true)
+                    let recover = MatchMotionTimeline.smooth(((strike?.age ?? 0) - 0.07) / 0.37)
+                    pt.x = foot.x - leg * ((pen ? 109.0 : 83.0) * (1 - run) - 8 * recover) - step.x * scale
+                    pt.y = foot.y + (pen ? 142 : 100) * (1 - run) - step.y * scale - 14 * recover
                 } else if ref.index == 0 {
                     look = .pi / 2
                     let side = frame.beat.ballEnd.y - 0.5
@@ -1256,19 +1320,44 @@ private struct MatchBroadcast {
                     look = .pi / 2
                 }
             }
+            // A nearby defender's head can mask the entire touch from
+            // the sideline. Leave a little projected space in the foreground
+            // throughout the wind-up. The smooth falloff avoids a late pop.
+            if !behind, ref != taker, ref.index != 0, let strike, let anchor = frame.strikeAnchor {
+                let hit = cam.point(anchor)
+                let dx = abs(hit.x - pt.x)
+                let dy = pt.y - hit.y
+                let opening = MatchMotionTimeline.smooth((time - frame.beat.startProgress * duration) / 0.25)
+                    * MatchMotionTimeline.smooth((frame.beat.endProgress * duration - time) / 0.25)
+                let amount = MatchMotionTimeline.smooth((55 - dx) / 45)
+                    * MatchMotionTimeline.smooth(dy / 27)
+                    * MatchMotionTimeline.smooth((70 - dy) / 30)
+                pt.y += 17 * amount * opening * (1 - MatchMotionTimeline.smooth((strike.age - 0.12) / 0.35))
+            }
             if pt.x < -120 || pt.x > 1200 || pt.y > 890 || pt.y < -30 { continue }
-            let k = cam.scale(behind && ref == frame.beat.action.primaryPlayer ? cam.world(frame.beat.ballStart).1 + 1 : depth)
-            let scale = behind ? (ref.index == 0 ? cam.lens * 0.061 : k * 0.053) : k * 0.092
+            if ref == taker, let strike {
+                if drawBehindTaker {
+                    ball(&ctx,cam)
+                    paintedBall = true
+                } else if strike.weight > 0, let anchor = frame.strikeAnchor {
+                    let hit = cam.point(anchor)
+                    let step = KickPose.stance(heading: strike.heading, leg: strike.leg,
+                                              radius: ballRadius(cam, at: anchor) / scale, behind: false)
+                    pt.x += (hit.x - step.x * scale - pt.x) * strike.weight
+                    pt.y += (hit.y - step.y * scale - pt.y) * strike.weight
+                }
+            }
             let rect = CGRect(x:pt.x - p.x * k * 105,y:pt.y - p.y * k * 68,width:k * 105,height:k * 68)
             var painter = MatchPitchPainter(field:rect,scale:scale)
             painter.angleOffset = -cam.end * .pi / 2
             painter.forcedLook = look
+            painter.strike = ref == taker ? strike : nil
             painter.isEndView = behind
             painter.broadcast = true
             painter.drawPlayer(in:&ctx,player:ref,point:p,frame:frame,kit:ref.side == .home ? home : away,
                                time:time,duration:duration,beats:beats,moment:moment,reduceMotion:false)
         }
-        ball(&ctx,cam)
+        if !paintedBall { ball(&ctx,cam) }
     }
 
     private func stands(_ ctx: inout GraphicsContext, bottom: Double, close: Bool, side: Double) {
@@ -1387,10 +1476,14 @@ private struct MatchBroadcast {
         ctx.stroke(posts,with:.color(.white),lineWidth:close ? 9 : 4)
     }
 
+    private func ballRadius(_ cam: Camera, at spot: PitchPoint) -> Double {
+        let k = cam.scale(cam.world(spot).1)
+        return min(18, max(6.25, k * (cam.end == 0 ? 0.45 : 0.205)))
+    }
+
     private func ball(_ ctx: inout GraphicsContext,_ cam: Camera) {
         let ground = cam.point(frame.ball)
-        let k = cam.scale(cam.world(frame.ball).1)
-        let r = min(18,max(7,k * (cam.end == 0 ? 0.54 : 0.205)))
+        let r = ballRadius(cam, at: frame.ball)
         // Keep high crosses clear of the enlarged player silhouettes.
         let heightScale: Double
         if case .cross = frame.beat.action { heightScale = 5.6 } else { heightScale = 3.8 }
@@ -1402,7 +1495,7 @@ private struct MatchBroadcast {
         var last: CGPoint?
         for (i,p) in frame.trail.enumerated() {
             let v = cam.point(p,frame.trailHeights[i] * heightScale)
-            let to = CGPoint(x:v.x,y:v.y-r*0.65)
+            let to = CGPoint(x:v.x,y:v.y-r*0.94)
             if let from = last {
                 var stroke = Path()
                 stroke.addLines([from,to])
@@ -1410,7 +1503,7 @@ private struct MatchBroadcast {
             }
             last=to
         }
-        g.translateBy(x:aim.x,y:aim.y-r*0.65)
+        g.translateBy(x:aim.x,y:aim.y-r*0.94)
         g.scaleBy(x:r/6.3,y:r/6.3)
         let disk = Path(ellipseIn:CGRect(x:-6.3,y:-6.3,width:12.6,height:12.6))
         g.stroke(disk,with:.color(.black.opacity(0.45)),lineWidth:2)

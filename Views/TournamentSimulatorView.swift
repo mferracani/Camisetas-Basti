@@ -60,7 +60,7 @@ struct TournamentSimulatorView: View {
                                     Image(systemName: "heart.fill")
                                     if let id = league.favorite,
                                        let club = CAMI_DATA.team(countryId: selectedCountryId, teamId: id) {
-                                        CrestView(crest: club.crest, size: 34)
+                                        FootballBadge(crest: club.crest, size: 34)
                                         Text(club.short.uppercased())
                                     } else {
                                         Text("MI EQUIPO")
@@ -640,7 +640,7 @@ private struct ShortLeagueBoard: View {
         } label: {
             HStack(spacing: 6) {
                 Text("\(rank + 1)").frame(width: 19)
-                CrestView(crest: club.crest, size: 34)
+                FootballBadge(crest: club.crest, size: 34)
                 Text(club.name.uppercased())
                     .lineLimit(1)
                     .minimumScaleFactor(0.63)
@@ -703,7 +703,7 @@ private struct ShortLeagueBoard: View {
                     !games.contains { $0.home == id || $0.away == id }
                 }), let bye = team(id) {
                     HStack {
-                        CrestView(crest: bye.crest, size: 28)
+                        FootballBadge(crest: bye.crest, size: 28)
                         Text("\(bye.name.uppercased()) DESCANSA")
                     }
                     .foregroundColor(.white.opacity(0.8))
@@ -797,7 +797,7 @@ private struct ShortLeagueBoard: View {
 
     private func clubLabel(_ club: Team) -> some View {
         HStack(spacing: 6) {
-            CrestView(crest: club.crest, size: 42)
+            FootballBadge(crest: club.crest, size: 42)
             Text(club.short.uppercased()).font(.custom("Nunito-Black", size: 18))
         }
         .frame(maxWidth: .infinity, minHeight: 56)
@@ -830,7 +830,7 @@ private struct ShortLeagueBoard: View {
     private func resultRow(_ club: Team, symbol: String, text: String, color: Color) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol).font(.system(size: 25)).foregroundColor(color)
-            CrestView(crest: club.crest, size: 42)
+            FootballBadge(crest: club.crest, size: 42)
             VStack(alignment: .leading) {
                 Text(text).font(.custom("Nunito-Black", size: 13)).foregroundColor(color)
                 Text(club.name.uppercased()).font(.custom("Nunito-Black", size: 19))
@@ -873,7 +873,7 @@ private struct ShortLeagueBoard: View {
                             pickingClub = false
                         } label: {
                             VStack {
-                                CrestView(crest: club.crest, size: 46)
+                                FootballBadge(crest: club.crest, size: 46)
                                 Text(club.name.uppercased()).font(.custom("Nunito-Black", size: 14))
                                     .lineLimit(2).minimumScaleFactor(0.75)
                             }
@@ -1224,7 +1224,7 @@ private struct SimulatedMatchCard: View {
     private func teamRow(team: Team?, score: Int?) -> some View {
         HStack(spacing: 5) {
             if let team {
-                CrestView(crest: team.crest, size: crestSize * 0.72)
+                FootballBadge(crest: team.crest, size: crestSize * 0.72)
                 Text(team.short.uppercased())
                     .font(.custom("Nunito-Black", size: 9))
                     .foregroundColor(.white)
@@ -1280,7 +1280,7 @@ private struct BracketSlot: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if let team {
-                    CrestView(crest: team.crest, size: crestSize)
+                    FootballBadge(crest: team.crest, size: crestSize)
                     Text(team.short.uppercased())
                         .font(.custom("Nunito-Black", size: 11))
                         .foregroundColor(.white)
@@ -1354,11 +1354,7 @@ struct ChampionGloryOverlay: View {
                 }
 
                 Group {
-                    if let flag {
-                        Text(flag).font(.system(size: 96))
-                    } else {
-                        CrestView(crest: champion.crest, size: 112)
-                    }
+                    FootballBadge(crest: champion.crest, size: 112, flag: flag)
                 }
                 .padding(18)
                 .background(
@@ -2135,11 +2131,7 @@ struct MatchSimulationModal: View {
             toggleSupport(side)
         } label: {
             HStack(spacing: 10) {
-                if let flag {
-                    Text(flag).font(.system(size: 38))
-                } else {
-                    CrestView(crest: team.crest, size: 44)
-                }
+                FootballBadge(crest: team.crest, size: 44, flag: flag)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(team.short.uppercased())
                         .font(.system(size: 22, weight: .black, design: .rounded))
@@ -2392,11 +2384,7 @@ struct MatchSimulationModal: View {
 
     @ViewBuilder
     private func teamMark(team: Team, flag: String?, size: CGFloat) -> some View {
-        if let flag {
-            Text(flag).font(.system(size: size * 0.9))
-        } else {
-            CrestView(crest: team.crest, size: size)
-        }
+        FootballBadge(crest: team.crest, size: size, flag: flag)
     }
 
     private func team(for side: MatchSide) -> Team {
@@ -2460,7 +2448,7 @@ private struct MatchBench: View {
                         reader.stop()
                     } label: {
                         HStack {
-                            CrestView(crest: club.crest, size: 32)
+                            FootballBadge(crest: club.crest, size: 32)
                             Text(club.name.uppercased()).lineLimit(1).minimumScaleFactor(0.5)
                         }
                         .padding(.horizontal, 14).frame(height: 52)
@@ -2764,11 +2752,7 @@ private struct PenaltyShootoutStrip: View {
 
     private func row(_ side: MatchSide, _ team: Team, _ flag: String?, _ score: Int) -> some View {
         HStack(spacing: 9 * scale) {
-            if let flag {
-                Text(flag).font(.system(size: 25 * scale))
-            } else {
-                CrestView(crest: team.crest, size: 29 * scale)
-            }
+            FootballBadge(crest: team.crest, size: 29 * scale, flag: flag)
             Text(team.short.uppercased()).foregroundStyle(.white)
                 .font(.system(size: 18 * scale, weight: .black, design: .rounded))
             ForEach(shots.indices.filter { shots[$0].side == side }, id: \.self) { i in
@@ -2872,11 +2856,11 @@ private struct PenaltyScene {
         let run = reduceMotion ? 0 : ease(time / 0.53)
         let d: CGFloat = 23.4 - 4.0 * run
         let orbit = reduceMotion ? 0 : ease((time - 0.44) / 0.15)
-        let s: CGFloat = foot * (0.054 + 0.024 * run + 0.075 * orbit)
+        let s: CGFloat = foot * (0.062 + 0.075 * run + 0.046 * orbit)
         let lens: CGFloat = 2.22 + 0.08 * run
         return Camera(
             size: size, distance: d, cosine: sqrt(1 - s * s), sine: s,
-            focal: h * lens, height: 2.5, center: size.width * (0.5 + 0.052 * foot),
+            focal: h * lens, height: 2.5, center: size.width * (0.5 + (0.047 + 0.083 * run) * foot),
             horizon: h * (0.431 - lens * 2.5 / d))
     }
 
@@ -3136,18 +3120,40 @@ private struct PenaltyScene {
     }
 
     private func kicker(_ ctx: inout GraphicsContext, _ cam: Camera) {
-        let run = ease(time / 0.44)
-        let follow = ease((time - 0.44) / 0.16)
+        let run = ease(time / 0.465)
+        let follow = ease((time - 0.465) / 0.18)
         let joy = goal ? ease(after / 0.62) : 0
         let jump = goal && !reduceMotion ? 0.23 * sin(.pi * clamp((after - 0.59) / 0.41)) : 0
-        let z: CGFloat = 14.85 - 3.74 * run - 0.84 * follow
+        let z: CGFloat = 14.85 - 3.78 * run - 0.79 * follow
         // With a fixed accessibility camera, leave the near post fully visible too.
         let clearance: CGFloat = reduceMotion ? 1.70 : 0.57
-        let x = -foot * (1.47 - 1.27 * run + clearance * follow)
+        let x = -foot * (1.47 - 1.12 * run + clearance * follow)
         let scale = cam.scale(x, z) / 100
         let at = cam.p(x, 0, z)
         let stride = sin(run * .pi * 6) * (1 - ease((time - 0.36) / 0.068))
-        let swing = -ease((time - 0.37) / 0.045) + 2 * ease((time - 0.415) / 0.051) - ease((time - 0.466) / 0.097)
+        // Work in the same centimetre space as the player. Project the
+        // stationary ball and planted boot through the current camera first,
+        // so the ankle targets don't slide during the dolly or change of foot.
+        func local(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: (p.x - at.x) * foot / scale, y: (p.y - at.y) / scale)
+        }
+        func lerp(_ a: CGPoint, _ b: CGPoint, _ u: CGFloat) -> CGPoint {
+            CGPoint(x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u)
+        }
+        let plant = local(cam.p(-0.54 * foot, 0.052, 11.06))
+        let anchor = ease((time - 0.368) / 0.050) * (1 - ease((time - 0.482) / 0.076))
+        let spot = local(cam.p(0, 0.115, 11))
+        // The outside of the round toe is tangent to the lower near quadrant.
+        // Add both radii including the ball's half-outline, not its diameter.
+        let toeRadius: CGFloat = 5.15
+        let radius = cam.scale(0, 11) * 0.125 * 1.065 / scale + toeRadius
+        let touch = CGPoint(x: spot.x - 0.945 * radius, y: spot.y + 0.32707 * radius)
+        let cock = ease((time - 0.355) / 0.058)
+        let wind = clamp((time - 0.413) / 0.027)
+        let swing = wind * wind
+        let recovery = ease((time - 0.492) / 0.087)
+        let release = clamp((time - 0.44) / 0.077)
+        let lift = release * (2 - release)
         let strike = ease((time - 0.363) / 0.057) * (1 - ease((time - 0.473) / 0.075))
         var body = ctx
         body.translateBy(x: at.x, y: at.y)
@@ -3157,22 +3163,48 @@ private struct PenaltyScene {
         let skin = Color(hex: index.isMultiple(of: 3) ? "#DA9769" : "#A26443")
         let dark = Color(hex: "#122337")
         for side: CGFloat in [-1, 1] {
-            let kick: CGFloat = side > 0 ? swing : 0
-            let knee = CGPoint(x: side * 14 + kick * 5, y: -48 - abs(kick) * 9)
-            let footY = -6 - max(0, side * stride) * 25 - max(0, kick) * 38 - max(0, -kick) * 26
-            let toe = CGPoint(x: side * 17 - kick * 9, y: footY)
-            let hip = CGPoint(x: side * 11, y: -78)
+            let kicking = side > 0
+            let hip = CGPoint(x: side * 10, y: -78)
+            let running = CGPoint(x: side * 19, y: -6 - max(0, side * stride) * 24)
+            let toe: CGPoint
+            if kicking {
+                let back = lerp(running, CGPoint(x: 9, y: -34), cock)
+                let through = lerp(touch, CGPoint(x: 25, y: -39), lift)
+                toe = lerp(lerp(back, through, swing), running, recovery)
+            } else {
+                // Heel pivots into the follow-through after weight transfer.
+                let support = lerp(running, plant, anchor)
+                toe = CGPoint(x: min(-13, support.x), y: support.y)
+            }
+            let pointDown = kicking ? cock * (1 - swing) : 0
+            let ankle = CGPoint(x: toe.x - side * (7 - 3 * pointDown), y: toe.y - 2 + 6 * pointDown)
+            // Flex the knee laterally as the heel comes up, keeping the
+            // striking shin outside the silhouette of the resting ball.
+            let bend = kicking ? -2 * cock * (1 - swing) - lift * (1 - recovery) * 4 : 1 * anchor
+            let knee = CGPoint(x: (hip.x + ankle.x) / 2 - bend,
+                               y: -43 - abs(toe.y + 6) * 0.38)
             line(&body, [hip, knee], skin, 15)
-            line(&body, [knee, toe], kit.socks, 12)
-            line(&body, [knee, CGPoint(x: knee.x, y: knee.y + 4)], kit.primary, 13)
-            line(&body, [toe, CGPoint(x: toe.x + side * 7, y: toe.y + 1)], dark, 11)
-            line(&body, [hip, CGPoint(x: side * 14, y: -64)], kit.shorts, 22)
-            let shoulder = CGPoint(x: side * 21, y: -128)
+            line(&body, [knee, ankle], kit.socks, 11)
+            line(&body, [lerp(knee, ankle, 0.11), lerp(knee, ankle, 0.17)], kit.primary, 11.4)
+            let heel = CGPoint(x: ankle.x - side * 1.8, y: ankle.y + 2)
+            line(&body, [heel, toe], dark, 2 * toeRadius)
+            let sole = Color(hex: "#FFAB42")
+            line(&body, [CGPoint(x: heel.x, y: heel.y + 3.7),
+                         CGPoint(x: toe.x, y: toe.y + 3.7)], sole, 1.7)
+            for axis in [CGFloat(0.08), 0.84] {
+                let stud = lerp(heel, toe, axis)
+                line(&body, [CGPoint(x: stud.x, y: stud.y + 4),
+                             CGPoint(x: stud.x, y: stud.y + 5)], sole, 1.65)
+            }
+            line(&body, [hip, lerp(hip, knee, 0.41)], kit.shorts, 21)
+            let shoulder = CGPoint(x: side * 20, y: -128)
             let open = max(joy, strike * (side < 0 ? 0.83 : 0.27))
             let elbow = CGPoint(x: side * (34 + open * 13), y: -106 - joy * 41 - strike * 9)
             let hand = CGPoint(
                 x: side * (35 + open * 36), y: -85 - side * stride * 17 - joy * 88 - strike * (side < 0 ? 49 : 32))
-            line(&body, [shoulder, elbow, hand], skin, 11)
+            line(&body, [shoulder, elbow], skin, 11)
+            line(&body, [elbow, hand], skin, 9)
+            body.fill(Path(ellipseIn: CGRect(x: hand.x - 5.7, y: hand.y - 6.5, width: 11.4, height: 13)), with: .color(skin))
             line(
                 &body, [shoulder, CGPoint(x: (shoulder.x + elbow.x) * 0.5, y: (shoulder.y + elbow.y) * 0.5)],
                 kit.sleeveColor, 19)
@@ -3181,7 +3213,16 @@ private struct PenaltyScene {
         body.translateBy(x: 0, y: -83)
         body.rotate(by: .radians(-0.15 * strike + 0.043 * stride))
         let rect = CGRect(x: -26, y: -56, width: 52, height: 58)
-        let shirt = Path(roundedRect: rect, cornerRadius: 9)
+        var shirt = Path()
+        shirt.move(to: CGPoint(x: -7, y: -56))
+        shirt.addQuadCurve(to: CGPoint(x: -24, y: -45), control: CGPoint(x: -25, y: -55))
+        shirt.addQuadCurve(to: CGPoint(x: -20, y: -7), control: CGPoint(x: -19, y: -14))
+        shirt.addQuadCurve(to: CGPoint(x: -17, y: 2), control: CGPoint(x: -23, y: 2))
+        shirt.addQuadCurve(to: CGPoint(x: 17, y: 2), control: CGPoint(x: 2, y: 5))
+        shirt.addQuadCurve(to: CGPoint(x: 20, y: -7), control: CGPoint(x: 23, y: 2))
+        shirt.addQuadCurve(to: CGPoint(x: 24, y: -45), control: CGPoint(x: 19, y: -14))
+        shirt.addQuadCurve(to: CGPoint(x: 7, y: -56), control: CGPoint(x: 25, y: -55))
+        shirt.closeSubpath()
         body.fill(shirt, with: .color(kit.primary))
         var clipped = body
         clipped.clip(to: shirt)
@@ -3195,7 +3236,7 @@ private struct PenaltyScene {
         body.scaleBy(x: foot, y: 1)
         let number = kit.number(for: Self.slot(index))
         body.draw(
-            Text("\(number)").font(.system(size: 32, weight: .black, design: .rounded)).foregroundColor(kit.ink),
+            Text("\(number)").font(.system(size: 28, weight: .black, design: .rounded)).foregroundColor(kit.ink),
             at: CGPoint(x: 0, y: -24))
         body.fill(Path(roundedRect: CGRect(x: -9, y: -64, width: 18, height: 12), cornerRadius: 5), with: .color(skin))
         body.fill(Path(ellipseIn: CGRect(x: -17, y: -92, width: 34, height: 35)), with: .color(skin))
@@ -3236,7 +3277,9 @@ private struct PenaltyScene {
         }
         var ball = ctx
         ball.translateBy(x: at.x, y: at.y)
-        ball.rotate(by: .radians(max(0, time - 0.44) * 29))
+        // Rotation starts with displacement, never during the wind-up.
+        let travel = max(0, 11 - b.z)
+        ball.rotate(by: .radians(foot * (travel * 1.13 + after * 2.3)))
         let circle = Path(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r))
         ball.fill(circle, with: .color(.white))
         ball.stroke(circle, with: .color(Color(hex: "#132639")), lineWidth: r * 0.13)
@@ -4454,8 +4497,7 @@ private struct WCBracketCenterView: View {
 
             if let champion {
                 VStack(spacing: 6) {
-                    Text(champion.flag)
-                        .font(.system(size: 48))
+                    FootballBadge(crest: worldCupTeam(for: champion).crest, size: 56, flag: champion.flag)
                     Text(champion.name.uppercased())
                         .font(.custom("Nunito-Black", size: 20))
                         .foregroundColor(.white)
@@ -4602,7 +4644,7 @@ private struct WCBracketMatchCard: View {
     private func teamLineContent(_ team: FixtureTeam?, goals: Int?, winner: Bool) -> some View {
         HStack(spacing: compact ? 5 : 7) {
             if let team {
-                WCFlag(flag: team.flag, size: compact ? crestSize * 0.58 : crestSize * 0.7)
+                WCMark(team: team, size: compact ? crestSize * 0.58 : crestSize * 0.7)
                 Text(team.short)
                     .font(.custom("Nunito-Black", size: compact ? 10 : 12))
                     .foregroundColor(winner ? Color(hex: "#7DDB8B") : .white.opacity(ready ? 0.9 : 0.45))
@@ -4754,14 +4796,14 @@ private struct WCGroupCard: View {
     }
 }
 
-private struct WCFlag: View {
-    let flag: String
+private struct WCMark: View {
+    let team: FixtureTeam
     let size: CGFloat
 
     var body: some View {
-        Text(flag)
-            .font(.system(size: size))
-            .frame(width: size * 1.18, height: size, alignment: .center)
+        FootballBadge(crest: worldCupTeam(for: team).crest, size: max(20, size), flag: team.flag)
+            .frame(width: max(20, size * 1.18))
+            .accessibilityLabel(team.name.uppercased())
     }
 }
 
@@ -4780,7 +4822,7 @@ private struct WCStandingRow: View {
                 .font(.custom("Nunito-Black", size: 11))
                 .foregroundColor(posColor)
                 .frame(width: 13)
-            WCFlag(flag: standing.team.flag, size: crestSize)
+            WCMark(team: standing.team, size: crestSize)
             Text(standing.team.short)
                 .font(.custom("Nunito-Black", size: 11))
                 .foregroundColor(.white)
@@ -4882,7 +4924,7 @@ private struct WCMatchCell: View {
         } label: {
             HStack(spacing: 5) {
                 if let team {
-                    WCFlag(flag: team.flag, size: crestSize * 0.74)
+                    WCMark(team: team, size: crestSize * 0.74)
                     Text(team.short)
                         .font(.custom("Nunito-Black", size: 10))
                         .foregroundColor(.white)
@@ -4914,7 +4956,7 @@ private struct WCMatchCell: View {
     private func teamRow(_ team: FixtureTeam?, goals: Int?, winner: Bool) -> some View {
         HStack(spacing: 4) {
             if let team {
-                WCFlag(flag: team.flag, size: crestSize * 0.74)
+                WCMark(team: team, size: crestSize * 0.74)
                 Text(team.short)
                     .font(.custom("Nunito-Black", size: 9))
                     .foregroundColor(winner ? Color(hex: "#7DDB8B") : .white)
@@ -5017,7 +5059,7 @@ func worldCupTeam(for fixtureTeam: FixtureTeam) -> Team {
         short: fixtureTeam.short,
         home: kits.home,
         away: kits.away,
-        crest: Crest(shape: .shield, text: fixtureTeam.short, colors: kits.home.colors)
+        crest: Crest(shape: .shield, text: fixtureTeam.short, colors: kits.home.colors, assetName: "crest_" + selId)
     )
 }
 

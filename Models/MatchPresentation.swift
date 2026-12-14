@@ -6,6 +6,7 @@ struct MatchPresentationFrame {
     let homePositions: [PitchPoint]
     let awayPositions: [PitchPoint]
     let ball: PitchPoint
+    let strikeAnchor: PitchPoint?
     let ballOwner: MatchPlayerRef?
     let ballHeight: Double
     let ballOpacity: Double
@@ -58,7 +59,11 @@ enum MatchPresentation {
         let home = motion.positions(beatIndex: index, side: .home, local: local)
         let away = motion.positions(beatIndex: index, side: .away, local: local)
         let owner = ballOwner(beat, local: local)
-        let flight = owner == nil ? flightPath(beat, motion: motion, index: index) : nil
+        // Resolve the same point both before and after release. A planted
+        // foot must not chase the ball once it has left the instep.
+        let needsStance = broadcast && !reducedMotion && MatchMotionTimeline.contact(beat.action) != nil
+        let path = owner == nil || needsStance ? flightPath(beat, motion: motion, index: index) : nil
+        let flight = owner == nil ? path : nil
         let net = netResponse(beat, local: local, seconds: seconds)
         let ball: PitchPoint
         if let owner {
@@ -78,6 +83,7 @@ enum MatchPresentation {
             homePositions: home,
             awayPositions: away,
             ball: ball,
+            strikeAnchor: needsStance ? path?.start : nil,
             ballOwner: owner,
             ballHeight: reducedMotion ? 0 : (net?.height ?? ballHeight(beat, local: local)),
             ballOpacity: ballOpacity(beat.action, local: local),
@@ -100,14 +106,17 @@ enum MatchPresentation {
             ? 1 : MatchMotionTimeline.smooth(local / 0.14)
         let to = nextOwner == player && motion.beats[index].action.endingBallOwner == player
             ? 1 : MatchMotionTimeline.smooth((1 - local) / 0.14)
-        let touch = (0.008 + 0.003 * (1 - cos(pose.gaitPhase * 2))) * from * to
+        // Push the ball beyond the toe as the leg extends, then let the
+        // next stride catch it. A small lag avoids rigid foot attachment.
+        let stride = cos(pose.gaitPhase - 0.40)
+        let touch = (0.0122 + 0.0038 * stride * stride) * from * to
         // A player is drawn upright from the boots. Foreshorten touches towards
         // the far touchline and open the stance a little so the ball stays below
         // the number. Flight endpoints use this same continuous projection.
         let vertical = sin(pose.heading)
         let upfield = max(0, -vertical)
         let lateral = cos(pose.heading) * (1 + 0.45 * upfield * upfield)
-        let depth = vertical / (1 + 9 * upfield)
+        let depth = vertical / (1 + 11 * upfield)
         let aspect = MatchPitchLayout.aspectRatio
         let dribble = PitchPoint(x: base.x + lateral * touch, y: base.y + depth * touch * aspect)
         // Meet a pass on the near boot, then cushion it in the direction of

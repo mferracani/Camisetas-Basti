@@ -392,8 +392,7 @@ private struct WorldCupTeamToggleCard: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Text(team.flag)
-                    .font(.system(size: 24))
+                FootballBadge(crest: worldCupTeam(for: team).crest, size: 30, flag: team.flag)
                     .frame(width: 32)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(team.displayName)
@@ -459,8 +458,7 @@ private struct WorldCupStandingRow: View {
                 .font(.custom("Nunito-Black", size: 12))
                 .foregroundColor(Color(hex: index < 2 ? "#22A06B" : index == 2 ? "#F2A900" : "#B0AAA1"))
                 .frame(width: 20)
-            Text(standing.team.flag)
-                .font(.system(size: 18))
+            FootballBadge(crest: worldCupTeam(for: standing.team).crest, size: 24, flag: standing.team.flag)
             Text(standing.team.displayName)
                 .font(.custom("Nunito-Bold", size: 12))
                 .foregroundColor(Color(hex: "#3D2A1F"))
@@ -621,8 +619,7 @@ private struct WorldCupKnockoutMatchCard: View {
     private func knockoutScoreRow(team: FixtureTeam?, score: Binding<Int?>, isWinner: Bool) -> some View {
         HStack(spacing: 8) {
             if let team {
-                Text(team.flag)
-                    .font(.system(size: 20))
+                FootballBadge(crest: worldCupTeam(for: team).crest, size: 26, flag: team.flag)
                 Text(team.short)
                     .font(.custom("Nunito-Black", size: 13))
                     .foregroundColor(Color(hex: "#3D2A1F"))
@@ -683,9 +680,9 @@ private struct FixtureTeamLabel: View {
             if alignment == .trailing {
                 Text(team.short)
                     .lineLimit(1)
-                Text(team.flag)
+                FootballBadge(crest: worldCupTeam(for: team).crest, size: 22)
             } else {
-                Text(team.flag)
+                FootballBadge(crest: worldCupTeam(for: team).crest, size: 22)
                 Text(team.short)
                     .lineLimit(1)
             }
