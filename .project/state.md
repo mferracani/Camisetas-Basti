@@ -1,7 +1,7 @@
 # Project State
 
 ## Fase actual
-Partidos jugables V3 · Libre terminado y verificado localmente. Pendiente de prueba física.
+Partidos jugables V3 · Libre integrado en main y disponible en TestFlight como 1.0.0 (21). Pendiente de prueba física.
 
 ## Partidos jugables · 25 de diciembre de 2026
 
@@ -16,7 +16,7 @@ Partidos jugables V3 · Libre terminado y verificado localmente. Pendiente de pr
 - Presentación. Nueva portada local, inicio, previa, cancha, resultados y menús de torneo y colección. El álbum identifica cada camiseta por equipo y variante. Continúan disponibles los datos previos. Se usan fuentes del sistema porque los dos archivos Nunito declarados en la base estaban ausentes.
 - Correcciones de continuidad. En la copa se distribuyen los pases libres sin cruces vacíos y las ramas pueden jugarse en distinto orden. El Mundial llega a 104 partidos con tercer puesto. Una elección manual que cambia los equipos invalida solo los cruces que ya no corresponden.
 - Evidencia local en [QA](qa-checklist.md) y reproducción en el [README](../README.md). En esta Mac, `build/Libre` conserva la guía interactiva, las capturas y dos videos de prueba. La carpeta está excluida de Git y del paquete de la app.
-- Gate 3 V3 completado localmente. Datos, SwiftUI, seguridad y QA documentados. En el simulador de 13 pulgadas pasaron las 146 pruebas y en el de 10 se repitieron los 34 casos finales de Libre. Compilación Release sin firma para iPad y simulador. Sin publicación, cambios de versión, merge ni envío a TestFlight.
+- Gate 3 V3 completado localmente. Datos, SwiftUI, seguridad y QA documentados. En el simulador de 13 pulgadas pasaron las 146 pruebas y en el de 10 se repitieron los 34 casos finales de Libre. Compilación Release sin firma para iPad y simulador. La distribución se realizó después del cierre local con autorización de Mati.
 - Handoff de QA a Mati y Basti. Evaluar en el iPad el alcance de los pulgares, la lectura sin ayuda, la dificultad y el disfrute. Validar sonido, VoiceOver, fluidez y temperatura en sesiones consecutivas. Objetivo de 60 cuadros por segundo pendiente de medición física. La aprobación de producto y controles registrada arriba corresponde al alcance y el diseño.
 
 ## Gate status · alcance anterior
@@ -100,12 +100,14 @@ Base 6837138. El pedido de ampliar el juego se trabajó sobre la simulación de 
 - Diagnostico build 13: se archivo desde el checkout `task/project-harness-runner-toggle`, cuyo `TournamentSimulatorView` filtraba `wc26`; por eso TestFlight no mostraba el Mundial aunque la correccion ya estaba en `main`.
 - Los releases ahora deben usar `scripts/archive-testflight.sh`, que exige `main` limpio y sincronizado y valida los marcadores funcionales del Mundial antes de archivar.
 
+## Distribución de Libre · 25 de diciembre de 2026
+
+- Mati autorizó integrar y subir Libre. Se avanzó main a `1308153` y se verificó su coincidencia con GitHub. El script de publicación archivó la versión 1.0.0 (21) desde ese commit, con árbol limpio. Xcode confirmó la carga a las 21:08 y TestFlight notificó a las 21:11, hora argentina, que está disponible para probar en el iPad. Ver [TestFlight](../TESTFLIGHT.md).
+
 ## Handoffs pendientes
-- Juego colectivo implementado y verificado localmente; siguiente rol: revisión perceptual de Mati/Basti en iPad. No requiere otra implementación para cerrar este incremento; commit, merge y nueva distribución quedan sin ejecutar porque no fueron pedidos en esta iteración.
-- Build 16 cargada y procesándose en App Store Connect. Siguiente rol: QA/Product verifica que Apple complete el procesamiento y, recién entonces, habilita el grupo interno de TestFlight que corresponda. La asignación externa requiere elegir el grupo y completar requisitos de Apple si aplica.
 - QA en iPad físico (fluidez/GPU, temperatura y percepción con Mati/Basti) queda pendiente durante la beta. El smoke manual de Reduce Motion no se ejecutó en esta subida; las pruebas automatizadas de Reduce Motion siguen registradas, pero no sustituyen esa revisión perceptual.
 - Gaps de alcance preservados: camisetas de temporadas sin referencia y formato oficial de dos zonas del Apertura/Clausura. La Liga Argentina incluye 30 clubes en eliminación directa; no se modificaron esas decisiones para el merge.
-- Antes del proximo TestFlight: smoke manual especifico con `Reduce Motion` y agregar cobertura XCUITest del flujo torneo → partido → cerrar → avance de llave.
+- La prueba automática de copa ya cubre el flujo de jugar, cerrar y avanzar. Falta la comprobación física con Reducir movimiento.
 
 ### Historial de distribución
 
@@ -114,5 +116,4 @@ Base 6837138. El pedido de ampliar el juego se trabajó sobre la simulación de 
 - Build 11 subido a App Store Connect/TestFlight el 2026-07-16 desde commit `852ee85`; App Store Connect lo muestra `Finalizado` y `Lista para enviar`.
 - Build 16 cargada a App Store Connect el 2026-09-07 desde `9d780a3`; al cierre de la carga figura procesándose. Reemplaza el bloqueo histórico de firma/documentación de builds 12–15, pero no confirma disponibilidad en TestFlight.
 
-## Open questions
-- Cuando Apple termine el procesamiento, definir si la build 16 se habilita sólo al grupo interno o también a testers externos.
+- Build 21 disponible en TestFlight el 25 de diciembre de 2026 desde `1308153`. Sin cambios de grupos de prueba ni envío a revisión pública.

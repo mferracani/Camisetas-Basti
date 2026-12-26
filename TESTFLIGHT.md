@@ -8,13 +8,21 @@
 - Orientacion iPad: landscape left/right
 - Bundle ID actual: `com.camisetasbasti.app`
 - Version: `1.0.0`
-- Build local del proyecto: `3`
+- El proyecto conserva el valor local `3`. Para TestFlight, el script asigna el número elegido al archivo mediante `CURRENT_PROJECT_VERSION`.
 - App icon: incluido en `Resources/Assets.xcassets/AppIcon.appiconset/Icon-1024.png`
+
+## Libre · 1.0.0 (21) · 25 de diciembre de 2026
+
+- Origen verificado en `main` y `origin/main` en `1308153`. La build incluye el código de Libre de `e4de8d5`. El control de procedencia y los marcadores del Mundial pasaron antes de archivar.
+- Se ejecutó `scripts/archive-testflight.sh 21`. Firma verificada con `codesign`. El archivo contiene el identificador `com.camisetasbasti.app`, la versión 1.0.0 y la compilación 21 para iPad.
+- Xcode confirmó la carga el 25 de diciembre a las 21:08, hora argentina. El aviso sobre el SDK 27 para futuras cargas desde abril de 2027 no impidió este envío.
+- TestFlight confirmó por correo a las 21:11, hora argentina, que la 1.0.0 (21) está disponible para probar en iPad con iPadOS 16 o posterior. El aviso ITMS-90725 de esta entrega corresponde al SDK.
+- Archivo y comprobantes locales en `build/TestFlight/CamisetasBasti-build21-worldcup.xcarchive`, `build/TestFlight/archive21.log` y `build/TestFlight/upload21.log`. No se incluyen en Git.
 
 ## Antes de archivar
 
 1. Usar exclusivamente un checkout limpio de `main`, sincronizado con `origin/main`.
-2. Ejecutar `scripts/archive-testflight.sh <build-number>`. El script cancela el release si el checkout no es `main` o si `SIMULAR TORNEO` no contiene las opciones del Mundial.
+2. Ejecutar `scripts/archive-testflight.sh <build-number>` con el próximo número disponible. El script valida la rama, la sincronización y las opciones del Mundial en Torneos.
    Para validar solamente la procedencia sin archivar: `RELEASE_PREFLIGHT_ONLY=1 scripts/archive-testflight.sh <build-number>`.
 3. En Xcode, seleccionar el target `CamisetasBasti`.
 4. Entrar a `Signing & Capabilities`.
@@ -34,13 +42,13 @@
 
 - El proyecto no usa backend, login, tracking ni ads.
 - El contenido y progreso son locales.
-- Para un nuevo build de TestFlight, incrementar `CURRENT_PROJECT_VERSION` en `project.yml` y regenerar el proyecto.
+- Verificar el número que registra Apple después de exportar. El plist de exportación permite a Xcode ajustar la numeración.
 - Si `xcodebuild archive -allowProvisioningUpdates` falla con `PLA Update available`, aceptar el Program License Agreement pendiente en Apple Developer para el Team `Q2TG5FA7M7` y volver a correr el archive.
 
-## Ultimo upload
+## Antecedentes de distribución
 
 - Builds `12` y `13` subidos el 2026-07-17 desde un checkout de trabajo que excluia `wc26` de `SIMULAR TORNEO`; no sirven para validar la funcionalidad del Mundial.
-- El proximo build debe salir de `main` en commit `028b9f0` o posterior mediante `scripts/archive-testflight.sh`.
+- El incidente motivó el control de procedencia de `main` antes de archivar.
 
 - Build `11` subido a App Store Connect/TestFlight el 2026-07-16 desde commit `852ee85`.
 - App Store Connect lo muestra como `Finalizado` y `Lista para enviar`.
