@@ -1,5 +1,84 @@
 # UX Spec — Torneo simulado
 
+## Primer gol
+
+Mati quiere que Basti pueda jugar sin leer y marcar durante el primer minuto. Estos flujos reemplazan los controles de V3 para los partidos jugados. Los demás recorridos siguen igual.
+
+### Plan de jerarquía
+
+1. Previa de partido rápido o cruce de torneo. Primero camisetas, después JUGAR como acción principal y por último dificultad y SIMULAR.
+2. En cancha se ve primero el jugador marcado con la pelota, luego el botón del remate y después la dirección hacia el arco. El marcador y el radar son referencias secundarias.
+3. Reusar Stadium.headline para títulos y resultado, Stadium.type para acciones y detalles. Tres niveles. En Fácil los dibujos explican cada acción.
+4. Reusar StadiumBackdrop, StadiumBack, StadiumButton, ShirtView, FootballBadge, palanca y radar. Agregar selector de dos camisetas, marca de dirección y dos dibujos de acción porque deben entenderse sin leer.
+5. Escala local de espacios de 8, 16, 24 y 32 pt. Separar icono y nombre por 8, acciones por al menos 16 y grupos por 24 o 32. Mantener centros y áreas táctiles en iPad horizontal y ventana compacta.
+6. FÁCIL usa Stadium.lime para el remate, Stadium.ice para pase y Stadium.ink para siluetas. Mantener marcas de selección y formas aun en escala de grises.
+7. Verificar saque, pase, pelota dividida, robo, festejo, pausa, penales, empate y final. Sin carga ni conexión. Respetar Reducir movimiento y sonido.
+
+### 1. Elegir y jugar
+
+~~~
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ [←]                         ELEGÍ TU EQUIPO                                  │
+│                                                                              │
+│       [✓ CAMISETA A →]        [ A ⇄ B ]         [← CAMISETA B ]              │
+│           ARGENTINA             AMBOS                FRANCIA                 │
+│           [CAMBIAR]                                 [CAMBIAR]                │
+│                                                                              │
+│                         [★ FÁCIL ✓] [🎮 NORMAL]                              │
+│                         [▶ JUGAR  ] [ SIMULAR ]                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+~~~
+
+PARTIDO RÁPIDO → previa → JUGAR. FÁCIL y una camiseta ya elegidos. La elección inicial respeta el favorito del torneo. Tocar las dos camisetas juntas activa AMBOS y marca los dos lados. Tocar una sola vuelve a equipo fijo. CAMBIAR elige rival o club en amistosos. TORNEOS → cruce → misma previa sin CAMBIAR. SIMULAR mantiene el recorrido anterior.
+
+### 2. Conducir y rematar
+
+![Esquema de controles de Fácil con Francia atacando a la izquierda](primer-gol.svg)
+
+El esquema aísla la posición de los controles. En el juego se conservan los futbolistas animados y la perspectiva de V3. [Revisión del esquema](primer-gol-revision.md).
+
+~~~
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ [▼ A   0 – 0   B]  03′                                                 [Ⅱ]  │
+│                                                                              │
+│                       ▼ →                                                    │
+│   ├┐                 (A) •                                            ┌┤    │
+│   ├┘                              A                  B                └┤    │
+│                                                                   ╭─────╮    │
+│       ( ◎ )                                          ╭─────╮      │ ⚽➜▥ │    │
+│                               · RADAR ·              │ ●➜● │      ╰─────╯    │
+│                                                      ╰─────╯                 │
+└──────────────────────────────────────────────────────────────────────────────┘
+~~~
+
+Los símbolos representan dibujos. En Fácil el pulgar izquierdo mueve y regula el paso. A la derecha, dos jugadores unidos por una flecha para pase y una pelota entrando en la red para tiro. Áreas de al menos 96 y 120 pt respectivamente. Tocar dispara al apoyar el dedo, incluso sin mover la palanca. El tiro busca un hueco y ajusta fuerza a distancia. En un lateral ambos botones reponen hacia un compañero. La cámara conserva izquierda y derecha. Marca, aro y flecha distinguen jugador y arco rival. El mismo lado lleva marca en el tanteador.
+
+Con equipo fijo sin pelota, las posiciones pasan a cambio de jugador (flechas) y quite (escudo), con apoyo defensivo automático en Fácil. En Normal se conserva la puntería y la carga manual. Se agrega una tercera acción para pase al hueco o centro y presión en defensa. El recorrido exterior de la palanca controla el pique para evitar un cuarto botón.
+
+### 3. Seguir la pelota
+
+~~~
+  A con pelota       Pase o rebote        Recupera B          Recupera A
+  ▼ A   0–0   B      ▼ A   0–0   B        A   0–0   B ▼       ▼ A   0–0   B
+     (A)• →            (A)  · •             ← •(B)                (A)• →
+  PASE   TIRO        PASE   TIRO          PASE   TIRO         PASE   TIRO
+~~~
+
+En AMBOS el mando sigue al nuevo dueño al controlar la pelota o recibir un saque. Un roce, un vuelo o un rebote conservan el lado. No se dispara una acción vieja al recuperar. La palanca sigue al dedo mientras dure la jugada, sin invertir los ejes. Al cortar el juego se limpia el gesto. En equipo fijo nunca se pasa al rival.
+
+### 4. Pausa, gol y cierre
+
+~~~
+  [Ⅱ] O FONDO             GOL                       FINAL
+  [▶ SEGUIR]              ESCUDO A  1 – 0           A  1 – 1  B   EMPATE
+  [♫] [SALIR]             ↓ SAQUE B                 [↻] [←]   O   [✓]
+                          ← •(B)                    COPA → [↖] [↑] [↗]
+~~~
+
+Pausa o segundo plano limpia las entradas. Reanudar requiere un toque nuevo. Gol congela las acciones, muestra escudo, marcador y festejo breve, y entrega el saque a quien lo recibió. Empate válido salvo en eliminatoria. En penales AMBOS patea para cada lado con arquero automático. Con equipo fijo se ataja y se patea. Revancha conserva la configuración. En torneo se guarda una sola vez al confirmar.
+
+Iconos con nombre accesible, pausa y selectores de 56 pt o más. Feedback de contacto inmediato y transiciones de 100–300 ms, con cambio estático si se reduce el movimiento. Las acciones se ocultan en pausa y festejo. No hay campos, estados de red ni esperas de carga. Si se interrumpe la app se conserva la pausa durante la sesión. Datos necesarios para el siguiente rol tras aprobación de UX: dificultad, selección, dueño efectivo, lado de saque, jugador activo, sentido de ataque y estado del gesto. Sin cambios en el álbum.
+
 ## V3 · Libre · 25 de diciembre de 2026
 
 **Tesis visual.** La camiseta que elegís en el vestuario pasa a la cancha. El mismo escudo identifica tu lado en el marcador y el festejo. El césped y la pelota ocupan el centro. Los pulgares tienen las esquinas inferiores. La referencia es una transmisión deportiva con identidad propia de Basti.

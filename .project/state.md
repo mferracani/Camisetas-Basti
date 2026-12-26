@@ -1,13 +1,15 @@
 # Project State
 
 ## Fase actual
-Primer gol · revisión de producto tras la prueba familiar de la 1.0.0 (21). La versión distribuida sigue siendo Libre.
+Primer gol · revisión de flujos y controles tras la prueba familiar de la 1.0.0 (21). La versión distribuida sigue siendo Libre.
 
 ## Primer gol · después de la build 21
 
 - Mati informó que Basti, de cinco años, jugó sin poder marcar. Pidió asistencia para que pueda anotar con un toque, dos acciones comprensibles sin leer y control opcional de ambos equipos según la posesión. La build 21 se había aprobado solo con Libre y cuatro acciones.
-- La rama `codex/feat-primer-gol` parte de `origin/main` en `fc96837`. Gate 1 del cambio de alcance en [PRD 4.11](../PRD.md#411-primer-gol--revisión-de-la-build-21). Pendiente de aprobación. Siguiente rol tras esa decisión, UX para la revisión de flujos y controles. Sin autorización para integrar ni distribuir este incremento.
+- La rama `codex/feat-primer-gol` parte de `origin/main` en `fc96837`. Gate 1 de [PRD 4.11](../PRD.md#411-primer-gol--revisión-de-la-build-21) cubierto por la aclaración de Mati transmitida después del diagnóstico en el hilo de origen. Pidió continuar con asistencia en Fácil, control de ambos equipos y conservar Normal sin ayudas. Sin autorización para integrar ni distribuir este incremento.
+- Gate 2 en revisión con [flujos y controles](ux-spec.md#primer-gol). Tras aprobación de Mati sigue el contrato de datos locales, luego SwiftUI, seguridad y QA.
 - [Diagnóstico de la build 21](primer-gol-base.md). Al avanzar derecho y rematar con potencia de toque corto, el equipo controlado marcó durante el primer minuto en 4 de 600 escenarios sintéticos. Desde 16 m, ningún gol en 200 partidos. Se verificó dos veces sobre la base sin cambios de código.
+- Referencia de la build 21 comprobada en iPad 10 simulado con 28 pruebas unitarias y un recorrido de interfaz. Se revisó el [esquema estático de Fácil](primer-gol-revision.md). Las verificaciones de los controles nuevos requieren el Gate 2 y su implementación.
 
 ## Partidos jugables · 25 de diciembre de 2026
 

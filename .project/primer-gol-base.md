@@ -34,3 +34,7 @@ Revisión de las capturas previas de iPad horizontal de 10 y 13 pulgadas en `bui
 ## Repetición
 
 Desde la raíz de esta copia local, ejecutar `sh build/PrimerGol/base21/repetir.sh`. Usa los tres archivos del motor de la revisión indicada mediante `git show`, tipos mínimos de apoyo y Swift 6 optimizado. El programa, las salidas y el comando quedan bajo `build/PrimerGol/base21`, fuera de Git. Dos ejecuciones produjeron la misma tabla.
+
+## Comparación táctil de referencia
+
+Se compiló en Debug el código de `fc96837` sin modificaciones del juego. En Xcode 26.4.1 con iPad de 10.ª generación simulado e iOS 26.4.1 pasaron las 28 pruebas de `LiveMatchTests` y `LibreUITests/testQuickMatchMoveShootPauseAndLeave`. El recorrido verificó la presencia y el tamaño de los cuatro botones de la interfaz anterior y la presencia del radar, movió la palanca, mantuvo tiro durante 440 ms, pausó, cambió el sonido, reanudó y salió. No mide facilidad de gol con un toque. Informe local en `build/PrimerGol/base21/xcode.json` y siete capturas de bienvenida a pausa en la misma carpeta.

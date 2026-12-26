@@ -741,7 +741,7 @@ Este addendum incorpora al PRD el flujo de torneo que ya estaba aprobado en `sta
 
 ### 4.11 Primer gol · revisión de la build 21
 
-**Propuesta de alcance para Mati.** A los cinco años, Basti intentó jugar y no consiguió hacer un gol. El objetivo es que pueda festejar en el primer minuto sin tener que leer ni combinar gestos. La restricción «Solo Libre» de 4.10 se reemplaza para este incremento una vez aprobado.
+**Alcance confirmado por Mati.** A los cinco años, Basti intentó jugar y no consiguió hacer un gol. El objetivo es que pueda festejar en el primer minuto sin tener que leer ni combinar gestos. Fácil incorpora ayudas. Normal conserva el reto sin asistencia de 4.10 y sigue disponible en la previa.
 
 **Evidencia de partida.** Con conducción recta y potencia de toque corto, el motor actual produjo 4 partidos con gol del equipo controlado en 600 intentos de un minuto. Hubo al menos un remate en 599 partidos. El principal problema está en cómo se resuelve el tiro. Ver [medición y límites de la prueba](.project/primer-gol-base.md).
 

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="640" viewBox="0 0 1080 640">
+<title>Fácil · control de ambos equipos, ataca el visitante hacia la izquierda</title>
+<defs>
+  <pattern id="grass" width="180" height="640" patternUnits="userSpaceOnUse">
+    <rect width="180" height="640" fill="#1b7953"/><rect width="90" height="640" fill="#19714c"/>
+  </pattern>
+  <g id="shirt" stroke="#071620" stroke-width="3" stroke-linejoin="round">
+    <path d="M-8-14l-8 4-6 9 8 5 2-4v17h24V0l2 4 8-5-6-9-8-4q-8 9-16 0Z"/>
+  </g>
+  <g id="ball" stroke="#071620" stroke-width="2.8" stroke-linejoin="round">
+    <circle r="15" fill="white"/><path d="M0-7l7 5-3 8h-8l-3-8Z" fill="#071620"/>
+    <path d="M0-7V-15M7-2l7-3M4 6l5 6M-4 6l-5 6M-7-2l-7-3"/>
+  </g>
+  <g id="person" fill="#071620"><circle cy="-9" r="8"/><path d="M-12 15v-6a12 10 0 0 1 24 0v6Z"/></g>
+</defs>
+<rect width="1080" height="640" fill="#071620"/>
+<rect y="68" width="1080" height="572" fill="url(#grass)"/>
+<g stroke="#bee6d6" opacity=".72" stroke-width="2.5" fill="none">
+  <path d="M30 90h1020v528H30ZM540 90v528M30 190h165v310H30M1050 190H885v310h165M30 270h60v150H30M1050 270h-60v150h60"/>
+  <circle cx="540" cy="354" r="93"/>
+</g>
+<g fill="white" font-family="Helvetica, sans-serif" font-weight="bold" font-size="24">
+  <text x="32" y="42">ARG</text><text x="123" y="42">1 – 0</text><text x="223" y="42">FRA</text>
+  <text x="355" y="42">12′</text>
+  <path fill="#c9ff52" d="M198 23h19l-9 16Zm-3 29h115v5H195Z"/>
+  <path d="M1021 19h9v30h-9Zm15 0h9v30h-9Z"/>
+</g>
+<g fill="#c4f1ff">
+  <use href="#shirt" x="65" y="341"/><use href="#shirt" x="219" y="248"/><use href="#shirt" x="295" y="417"/>
+  <use href="#shirt" x="467" y="143"/><use href="#shirt" x="558" y="466"/>
+</g>
+<g fill="#2436a0">
+  <use href="#shirt" x="697" y="213"/><use href="#shirt" x="836" y="377"/><use href="#shirt" x="1009" y="314"/>
+  <use href="#shirt" x="341" y="172"/><use href="#shirt" x="391" y="488"/>
+</g>
+<g transform="translate(468 321)">
+  <ellipse rx="39" ry="24" cy="13" stroke="#071620" stroke-width="10" fill="none"/>
+  <ellipse rx="39" ry="24" cy="13" stroke="#c9ff52" stroke-width="5" fill="none"/>
+  <use href="#shirt" fill="#2436a0"/>
+  <path d="M-16-49h32L0-25Z M-56-9h-36v-12l-24 19 24 19V5h36Z" stroke-linejoin="round" stroke="#071620" stroke-width="4" fill="#c9ff52"/>
+  <use href="#ball" x="-29" y="28"/>
+</g>
+<g transform="translate(138 504)" stroke="white" stroke-width="3">
+  <circle r="94" fill="#071620" fill-opacity=".58"/><circle r="40" fill="white"/>
+  <path d="M-70-12l-12 12 12 12M70-12l12 12-12 12M-12-70l12-12 12 12M-12 70l12 12 12-12" fill="none"/>
+</g>
+<g transform="translate(540 562)">
+  <rect x="-92" y="-50" width="184" height="100" rx="8" fill="#071620" fill-opacity=".8" stroke="white"/>
+  <path d="M0-50V50" stroke="white"/><circle r="15" fill="none" stroke="white"/>
+  <path stroke="#c4f1ff" stroke-linecap="round" stroke-width="8" d="M-80 0h1M-46 18h1M-51-21h1M-24-29h1M4 22h1"/>
+  <path stroke="#889aff" stroke-linecap="round" stroke-width="8" d="M81 0h1M-16-5h1M-25 27h1M32-21h1M52 7h1M-40-32h1"/>
+  <circle cx="-16" cy="-5" r="8" stroke="#c9ff52" stroke-width="3" fill="none"/>
+</g>
+<g transform="translate(790 535)">
+  <circle r="60" fill="#8ae1ff" stroke="#071620" stroke-width="5"/>
+  <use href="#person" x="-27" y="6"/><use href="#person" x="27" y="-6"/>
+  <path d="M-11 3l21-8-8-5m8 5-3 9" fill="none" stroke="#071620" stroke-width="5" stroke-linecap="round"/>
+</g>
+<g transform="translate(947 466)" fill="none" stroke="#071620" stroke-linejoin="round" stroke-linecap="round">
+  <circle r="82" fill="#c9ff52" stroke-width="5"/>
+  <path d="M-19 24v-55h59v55" stroke-width="7"/>
+  <path d="M-4-31v55M11-31v55M26-31v55M-19-17h59M-19-4h59M-19 10h59M-19 24h59" stroke-width="2"/>
+  <path d="M-51 4l14-4m-12 16 12-4m-7 16 17-5" stroke-width="5"/>
+  <use href="#ball" transform="translate(-10 7) scale(1.35)"/>
+</g>
+</svg>
