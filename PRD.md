@@ -739,6 +739,18 @@ Este addendum incorpora al PRD el flujo de torneo que ya estaba aprobado en `sta
 
 ---
 
+### 4.11 Primer gol · revisión de la build 21
+
+**Propuesta de alcance para Mati.** A los cinco años, Basti intentó jugar y no consiguió hacer un gol. El objetivo es que pueda festejar en el primer minuto sin tener que leer ni combinar gestos. La restricción «Solo Libre» de 4.10 se reemplaza para este incremento una vez aprobado.
+
+**Evidencia de partida.** Con conducción recta y potencia de toque corto, el motor actual produjo 4 partidos con gol del equipo controlado en 600 intentos de un minuto. Hubo al menos un remate en 599 partidos. El principal problema está en cómo se resuelve el tiro. Ver [medición y límites de la prueba](.project/primer-gol-base.md).
+
+- Facilitar el juego por defecto en amistosos y partidos de torneo. Mantener la elección de un equipo fijo y ofrecer, de forma opcional, jugar con los dos en el mismo iPad. La simulación automática, el álbum, los dibujos y el progreso quedan intactos.
+- Permitir que alcance con orientar al jugador y tocar tiro. Asistir la potencia y el destino, dar tiempo y espacio frente a los defensores, suavizar los contactos y la reacción del arquero. Favorecer apoyos y pases simples. Seguir resolviendo cada intento en la cancha, con atajadas, desvíos y goles posibles. Ningún gol automático por tiempo o cantidad de intentos.
+- En ambos equipos, seguir al dueño real de la pelota. Conservar el lado durante un pase, rebote o pelota dividida. Cambiar en el control efectivo o al asignar una reposición. El siguiente saque pertenece al equipo que recibió el gol. Respetar la dirección de la cancha y evitar gestos heredados. Al pausar o volver del fondo, detener y limpiar las órdenes.
+- Usar una palanca y dos acciones grandes, pase y tiro, reconocibles sin leer. Comunicar equipo, jugador y destino con forma y color. Mantener el movimiento de los futbolistas y festejar cada gol. Conservar los 99 segundos, empates y desempates. En la tanda con ambos equipos se propone patear por turnos con arqueros automáticos. Con uno fijo, mantener tiro y atajada.
+- Verificar en ambos sentidos si un jugador que avanza y toca tiro logra marcar antes de 60 segundos. Medir el tiempo, los intentos y los fallos en múltiples semillas. Probar posesión A→B→A, pelota suelta, saques, pausas, empate, equipo fijo y regresión en iPad simulado. Distinguir estas pruebas de la validación con Basti. Sin integración a main ni distribución en esta etapa.
+
 ## 5. BACKEND & DATOS LOCAL-FIRST
 
 **IMPORTANTE:** Solo datos locales. No backend remoto.
