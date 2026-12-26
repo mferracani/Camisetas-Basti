@@ -7,10 +7,17 @@ struct LivePlayfield: View {
     let session: LiveSession
     let kits: (MatchKitStyle, MatchKitStyle)
     let scale: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceMotion) private var systemReduced
+    private var reduced: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--match-reduce-motion") { return true }
+        #endif
+        return systemReduced
+    }
 
     var body: some View {
         let game = session.game
+        let reduced = self.reduced
         GeometryReader { geo in
             let size = geo.size
             let camera = LiveCamera(size: size, game: game, reduced: reduced)

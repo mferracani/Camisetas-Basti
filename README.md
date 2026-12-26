@@ -8,20 +8,23 @@ App de fútbol y colección de camisetas para iPad en horizontal. Los partidos, 
 - **Torneos** abre el Mundial. Desde el selector de competencia podés pasar a una copa de clubes o una liga corta. En **Partidos**, tocá un cruce disponible para abrir la misma previa. **Manual** permite resolver los cruces con los escudos. En el Mundial podés combinar resultados jugados y simulados. **Simular todo** conserva los que ya cerraste y completa los pendientes hasta llegar a 104, incluido el tercer puesto.
 - **Pintar** y **Álbum** conservan los dibujos y las camisetas descubiertas. **Juegos** mantiene los dos accesos de la versión anterior en estado «Próximamente».
 
-### Libre
+### Jugar en Fácil
 
-La palanca de la izquierda mueve al jugador en 360°. El recorrido del pulgar regula la velocidad. La flecha de arriba indica el arco rival. El radar muestra tu equipo con círculos, al rival con cuadrados y la pelota en naranja. Si el jugador que elegiste queda fuera de cámara, una flecha con su número indica dónde está.
+**FÁCIL** ya viene seleccionado en la previa. Para manejar un solo equipo, tocá su camiseta. Para jugar de los dos lados, tocá **AMBOS**, el botón con las dos camisetas. Después tocá **JUGAR**.
 
-| Posición en el arco de botones | Con pelota | Sin pelota |
-|---|---|---|
-| Arriba | **Tiro** al soltar. Mantené para cargar y apuntá hacia arriba o abajo con la palanca. | **Quite** cuando estés cerca de la pelota. |
-| Diagonal | **Hueco** al espacio. Mantené para centrar. | **Presión** mientras mantengas el dedo. |
-| Abajo a la izquierda | **Pase** al pie en la dirección elegida. Al sacar del medio sin dirección, el pase corto va al compañero de al lado. | **Cambiar** de defensor. También podés tocarlo en la cancha. |
-| Abajo a la derecha | **Pique** mientras mantenés el dedo. | **Pique** sigue en el mismo lugar. |
+- Mové la palanca izquierda hacia la flecha del jugador marcado. El aro identifica a quién manejás y el subrayado del marcador señala su equipo.
+- El botón verde con pelota y red patea al tocarlo. Probá avanzar tres segundos y tocar una vez. El jugador ajusta potencia y dirección. El arquero todavía puede atajar.
+- El botón celeste con dos jugadores busca un compañero para pasarle la pelota. En un lateral los dos botones sacan hacia un compañero.
+- Con una sola camiseta, al defender aparecen el escudo para quitar y las flechas para cambiar de jugador. Tus compañeros también ayudan a recuperar.
+- En **AMBOS**, el control cambia cuando el rival se queda con la pelota o le toca sacar. Una pelota suelta mantiene el lado. La cámara conserva la orientación del campo y la flecha indica el nuevo arco rival.
 
-Para empezar, mové la palanca en diagonal y mantené **Pique**. Cuando te acerques al área, levantá el pulgar derecho de **Pique**, mantené **Tiro** y soltalo al apuntar con la izquierda. Podés consultar los controles desde la pausa.
+### Jugar en Normal
 
-Cada partido de Libre dura 99 segundos efectivos. La pausa muestra la guía y detiene el reloj. Si salís sin terminar, el cruce queda pendiente. El resultado de cancha se confirma al volver al torneo. En eliminatorias empatadas se alternan tiro y atajada. La tanda se guarda aparte.
+Elegí **NORMAL** en la misma previa para apuntar y cargar el tiro manualmente. Usá el borde de la palanca para picar. El tercer botón permite pasar al hueco o, al mantenerlo, centrar. En defensa sirve para presionar. La guía está disponible en la pausa.
+
+### Resultado
+
+Se juegan 99 segundos efectivos. La pausa detiene el reloj. Salir antes de terminar deja el cruce pendiente. El resultado se confirma al volver al torneo. En eliminatorias empatadas hay penales. Con una sola camiseta alternás tiro y atajada. En **AMBOS** pateás para cada equipo y los arqueros atajan solos. La revancha conserva la configuración.
 
 ## Proyecto y arquitectura
 
@@ -46,6 +49,6 @@ xcodebuild -project CamisetasBasti.xcodeproj -scheme CamisetasBasti -configurati
 
 Para aislar el juego, antes de la última palabra del comando agregá `-only-testing:CamisetasBastiTests/LiveMatchTests` y `-only-testing:CamisetasBastiUITests/LibreUITests`. Las pruebas de interfaz usan el simulador seleccionado y pueden guardar progreso local de pintura y liga. Usá un simulador de prueba.
 
-Los casos rápidos de UI acortan el reloj con `LIBRE_QA_DURATION` en Debug. El caso `testFullFriendlyAndRematch` juega con el reloj normal. Las mediciones de dibujo del simulador sirven para encontrar problemas y requieren validación en un iPad físico.
+Los casos rápidos de UI acortan el reloj con `LIBRE_QA_DURATION` en Debug. Los recorridos de Fácil pueden fijar la semilla con `LIBRE_QA_SEED` para repetir una misma jugada. El caso `testFullFriendlyAndRematch` juega con el reloj normal. Las mediciones de dibujo del simulador sirven para encontrar problemas y requieren validación en un iPad físico.
 
 Ver [producto](PRD.md), [controles](.project/ux-spec.md), [estado](.project/state.md) y [pruebas](.project/qa-checklist.md).

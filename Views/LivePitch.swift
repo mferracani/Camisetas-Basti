@@ -65,7 +65,7 @@ struct LivePitch {
         var moment: MatchGoalMoment?
         if case .goal(let side) = game.phase, let scorer = game.lastScorer,
            game.players[scorer].side == side {
-            moment = MatchGoalMoment(scorer: game.players[scorer].ref, age: game.phaseAge, supported: side == game.human)
+            moment = MatchGoalMoment(scorer: game.players[scorer].ref, age: game.phaseAge, supported: game.bothTeams || side == game.human)
         }
         for p in game.players.sorted(by: { $0.position.y < $1.position.y }) {
             let foot = camera.project(p.position)
@@ -118,7 +118,19 @@ struct LivePitch {
         pointer.closeSubpath()
         ctx.stroke(pointer, with: .color(Stadium.ink), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
         ctx.fill(pointer, with: .color(Stadium.lime))
-        if kit.players.indices.contains(player.role), above > 96 {
+        if game.easy || game.bothTeams {
+            var arrow = ctx
+            arrow.translateBy(x: foot.x + player.side.attackDirection * 37, y: above + 4)
+            arrow.scaleBy(x: player.side.attackDirection, y: 1)
+            var path = Path()
+            path.addLines([CGPoint(x: -16, y: -4), CGPoint(x: 0, y: -4), CGPoint(x: 0, y: -11),
+                           CGPoint(x: 15, y: 0), CGPoint(x: 0, y: 11), CGPoint(x: 0, y: 4),
+                           CGPoint(x: -16, y: 4)])
+            path.closeSubpath()
+            arrow.stroke(path, with: .color(Stadium.ink), style: .init(lineWidth: 5, lineJoin: .round))
+            arrow.fill(path, with: .color(Stadium.lime))
+        }
+        if !game.easy, kit.players.indices.contains(player.role), above > 96 {
             let name = kit.players[player.role].name
             let text = ctx.resolve(Text(name).font(Stadium.type(max(11, min(15, k * 0.92)))).foregroundColor(.white))
             let size = text.measure(in: CGSize(width: 220, height: 28))

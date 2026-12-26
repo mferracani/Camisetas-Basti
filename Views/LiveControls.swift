@@ -71,44 +71,63 @@ struct LiveControls: View {
                 .frame(width: scale * 326, height: scale * 315)
             Spacer(minLength: 0)
             ZStack(alignment: .topLeading) {
-                ForEach(LiveKey.allCases, id: \.self) { key in
-                    let location = key.offset
-                    actionButton(key)
-                        .position(x: (322 - location.x) * scale, y: (300 - location.y) * scale)
+                let easy = session.game.easy
+                actionButton(.shoot, diameter: easy ? 160 : 132, minimum: easy ? 120 : 80)
+                    .position(x: 212 * scale, y: (easy ? 129 : 196) * scale)
+                actionButton(.pass, diameter: easy ? 120 : 108, minimum: easy ? 96 : 72)
+                    .position(x: 68 * scale, y: 212 * scale)
+                if !easy {
+                    actionButton(.through, diameter: 100, minimum: 64)
+                        .position(x: 119 * scale, y: 82 * scale)
                 }
             }
             .frame(width: 322 * scale, height: 300 * scale)
         }
     }
 
-    private func actionButton(_ key: LiveKey) -> some View {
-        let attacking = session.game.attacking
-        let tip = key.copy(attacking, throwIn: session.game.phase == .ready(.touchline))
+    private func actionButton(_ key: LiveKey, diameter: CGFloat, minimum: CGFloat) -> some View {
+        let game = session.game
+        let throwIn = game.phase == .ready(.touchline)
+        let tip = key.copy(game.attacking, throwIn: throwIn)
         let pressed = session.held.contains(key)
-        let color = key.color
-        let main = key == .sprint
-        let size = max(56, key.diameter * scale)
-        let solid = main || pressed
+        let main = key == .shoot
+        let color = main ? Stadium.lime : key == .pass ? Stadium.ice : Stadium.sun
+        let size = max(minimum, diameter * scale)
+        let hint = game.easy && main && game.attacking && !throwIn ? "Tocá para patear al arco" : tip.hint
         return ZStack {
-            Circle().fill(solid ? color : Stadium.ink.opacity(0.87))
-                .overlay(Circle().stroke(color, lineWidth: pressed ? 4 : 2.5))
-                .overlay(Circle().inset(by: 6).stroke(.white.opacity(solid ? 0.25 : 0.08), lineWidth: 1.3))
+            Circle().fill(color)
+                .overlay(Circle().stroke(Stadium.ink, lineWidth: 4))
+                .overlay(Circle().inset(by: 6).stroke(.white.opacity(0.54), lineWidth: 2))
                 .shadow(color: .black.opacity(0.30), radius: 6, y: 4)
                 .scaleEffect(pressed ? 0.94 : 1)
             if pressed {
-                Circle().stroke(color.opacity(0.9), lineWidth: 3.5).scaleEffect(1.09)
+                Circle().stroke(.white, lineWidth: 4).scaleEffect(1.05)
             }
-            VStack(spacing: max(3, size * 0.055)) {
-                Image(systemName: tip.icon)
-                    .font(.system(size: size * 0.245, weight: .heavy))
-                    .frame(height: size * 0.30)
-                    .foregroundStyle(solid ? Stadium.ink : color)
-                Text(tip.label).font(Stadium.type(max(11, size * (main ? 0.144 : 0.155))))
-                    .foregroundStyle(solid ? Stadium.ink : .white)
-                    .lineLimit(1).minimumScaleFactor(0.75)
-                    .frame(width: size * 0.80)
-            }.accessibilityHidden(true)
-            GameTouchArea(id: "live.\(key.rawValue)", label: tip.label, hint: tip.hint,
+            Group {
+                if game.easy && game.attacking {
+                    if main && !throwIn {
+                        ShotSymbol()
+                    } else {
+                        HStack(spacing: 0) {
+                            Image(systemName: "person.fill").offset(y: size * 0.05)
+                            Image(systemName: game.human == .home ? "arrow.right" : "arrow.left")
+                            Image(systemName: "person.fill").offset(y: -size * 0.05)
+                        }.font(.system(size: size * 0.212, weight: .black))
+                    }
+                } else {
+                    VStack(spacing: 4) {
+                        Image(systemName: tip.icon)
+                            .font(.system(size: size * (game.easy ? 0.43 : 0.25), weight: .heavy))
+                        if !game.easy {
+                            Text(tip.label).font(Stadium.type(max(11, size * 0.15)))
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                                .frame(width: size * 0.80)
+                        }
+                    }
+                }
+            }
+            .foregroundStyle(Stadium.ink).accessibilityHidden(true)
+            GameTouchArea(id: "live.\(key.rawValue)", label: tip.label, hint: hint,
                           activate: { session.activate(key) }) { phase, _ in
                 switch phase {
                 case .down: session.down(key)
@@ -121,31 +140,43 @@ struct LiveControls: View {
     }
 }
 
-private extension LiveKey {
-    var offset: CGPoint {
-        switch self {
-        case .shoot: CGPoint(x: 100, y: 233)
-        case .through: CGPoint(x: 214, y: 196)
-        case .pass: CGPoint(x: 250, y: 86)
-        case .sprint: CGPoint(x: 113, y: 93)
+private struct ShotSymbol: View {
+    var body: some View {
+        GeometryReader { geo in
+            let d = geo.size.width
+            ZStack {
+                Canvas { context, size in
+                    let goal = CGRect(x: d * 0.39, y: d * 0.29, width: d * 0.38, height: d * 0.36)
+                    var net = Path()
+                    for i in 1...3 {
+                        let t = CGFloat(i) / 4
+                        let x = goal.minX + t * goal.width
+                        let y = goal.minY + t * goal.height
+                        net.move(to: CGPoint(x: x, y: goal.minY))
+                        net.addLine(to: CGPoint(x: x, y: goal.maxY))
+                        net.move(to: CGPoint(x: goal.minX, y: y))
+                        net.addLine(to: CGPoint(x: goal.maxX, y: y))
+                    }
+                    context.stroke(net, with: .color(Stadium.ink), lineWidth: d * 0.012)
+                    context.stroke(Path(roundedRect: goal, cornerRadius: 3), with: .color(Stadium.ink), lineWidth: d * 0.036)
+                    var trail = Path()
+                    for i in 0...2 {
+                        let y = d * (0.52 + 0.07 * CGFloat(i))
+                        trail.move(to: CGPoint(x: d * 0.2, y: y))
+                        trail.addLine(to: CGPoint(x: d * 0.38, y: y - d * 0.05))
+                    }
+                    context.stroke(trail, with: .color(Stadium.ink), style: .init(lineWidth: d * 0.03, lineCap: .round))
+                }
+                Image(systemName: "soccerball").resizable().scaledToFit()
+                    .background(.white, in: Circle())
+                    .frame(width: d * 0.32, height: d * 0.32)
+                    .offset(x: -d * 0.06, y: d * 0.06)
+            }
         }
     }
-    var diameter: CGFloat {
-        switch self {
-        case .shoot: 108
-        case .through: 98
-        case .pass: 104
-        case .sprint: 126
-        }
-    }
-    var color: Color {
-        switch self {
-        case .shoot: Stadium.sun
-        case .through: Stadium.ice
-        case .pass, .sprint: Stadium.lime
-        }
-    }
+}
 
+private extension LiveKey {
     func copy(_ attack: Bool, throwIn: Bool) -> (label: String, icon: String, hint: String) {
         switch self {
         case .shoot where attack && throwIn: return ("SACAR", "arrow.up.forward", "Sacá el lateral")
@@ -171,8 +202,8 @@ private struct LiveStick: View {
             let base = start ?? CGPoint(x: 151 * scale, y: geo.size.height - 137 * scale)
             let travel = scale * 57
             ZStack {
-                Circle().fill(Stadium.ink.opacity(0.34))
-                    .overlay(Circle().stroke(.white.opacity(0.64), lineWidth: 2.6))
+                Circle().fill(Stadium.ink.opacity(0.62))
+                    .overlay(Circle().stroke(.white.opacity(0.88), lineWidth: 2.6))
                 Circle().stroke(.white.opacity(0.26), style: StrokeStyle(lineWidth: 1.6, dash: [3, 5])).padding(16 * scale)
                 ForEach(0..<4) { index in
                     Image(systemName: "chevron.up")
@@ -190,7 +221,7 @@ private struct LiveStick: View {
             .position(base)
             .allowsHitTesting(false).accessibilityHidden(true)
             GameTouchArea(id: "live.stick", label: "Mover al jugador", hint: "Arrastrá en cualquier dirección. Soltá para frenar.",
-                          circular: false, actions: directions, activate: { session.steer(.zero) }) { phase, point in
+                          circular: false, actions: directions, activate: { session.moveStick(.zero) }) { phase, point in
                 switch phase {
                 case .down:
                     start = point
@@ -211,7 +242,7 @@ private struct LiveStick: View {
 
     private func move(_ value: FieldVector) {
         direction = value
-        session.steer(value)
+        session.moveStick(value)
     }
 
     private var directions: [UIAccessibilityCustomAction] {
@@ -220,7 +251,7 @@ private struct LiveStick: View {
         return labels.enumerated().map { index, name in
             UIAccessibilityCustomAction(name: name) { _ in
                 let angle = Double(index) * .pi / 4
-                session.steer(FieldVector(cos(angle), sin(angle)))
+                session.moveStick(FieldVector(cos(angle), sin(angle)))
                 return true
             }
         }
@@ -242,7 +273,7 @@ struct LiveControlGuide: View {
             tip("PRESIÓN", "Mantené para acercarte al rival.")
             tip("QUITE", "Tocá cuando estés cerca de la pelota.")
             Divider().overlay(Stadium.line)
-            tip("PIQUE", "Mantené para correr más rápido.")
+            tip("PIQUE", "Llevá la palanca hasta el borde para correr más rápido.")
         }
         .textCase(.uppercase)
         .padding(28).frame(maxWidth: 440)

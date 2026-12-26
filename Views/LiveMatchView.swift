@@ -10,7 +10,8 @@ struct LiveMatchView: View {
     @State private var confirming = false
     @Environment(\.scenePhase) private var phase
 
-    init(home: Team, away: Team, human: MatchSide, knockout: Bool, friendly: Bool,
+    init(home: Team, away: Team, human: MatchSide, knockout: Bool, difficulty: LiveMatch.Difficulty,
+         bothTeams: Bool, friendly: Bool,
          exit: @escaping () -> Void, replay: @escaping () -> Void, finish: @escaping (MatchReport) -> Void) {
         self.home = home
         self.away = away
@@ -19,14 +20,18 @@ struct LiveMatchView: View {
         self.replay = replay
         self.finish = finish
         kits = MatchKitStyle.pair(home: home, away: away)
+        var seed = UInt64.random(in: 1 ... UInt64.max)
         #if DEBUG
         // UI tests can shorten regulation. Scoring and resolution always go through the live engine.
         let duration = ProcessInfo.processInfo.environment["LIBRE_QA_DURATION"].flatMap(Double.init) ?? 99
+        if let fixed = ProcessInfo.processInfo.environment["LIBRE_QA_SEED"].flatMap(UInt64.init) { seed = fixed }
         #else
         let duration = 99.0
         #endif
-        _session = StateObject(wrappedValue: LiveSession(game: LiveMatch(human: human, knockout: knockout,
-                                                                         duration: duration)))
+        _session = StateObject(wrappedValue: LiveSession(game: LiveMatch(
+            human: human, knockout: knockout, seed: seed, duration: duration,
+            difficulty: difficulty, bothTeams: bothTeams
+        )))
     }
 
     private var game: LiveMatch { session.game }
@@ -48,7 +53,7 @@ struct LiveMatchView: View {
                         if game.phase == .penalties {
                             penaltyControls(scale)
                         } else {
-                            callout
+                            if !game.easy { callout }
                             Spacer(minLength: 0)
                             if game.inPlay {
                                 LiveControls(session: session, scale: scale)
@@ -96,10 +101,11 @@ struct LiveMatchView: View {
             .background(Stadium.ink.opacity(0.94), in: RoundedRectangle(cornerRadius: 17))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(home.name) \(game.homeGoals), \(away.name) \(game.awayGoals)")
-            .accessibilityValue("Minuto \(game.minute)")
+            .accessibilityValue(game.bothTeams ? "Minuto \(game.minute), \(team(game.human).short)" : "Minuto \(game.minute)")
+            .accessibilityHint("Controlás a \(team(game.human).name)")
             .accessibilityIdentifier("live.score")
             Spacer(minLength: 4)
-            if game.phase != .penalties {
+            if !game.easy && game.phase != .penalties {
                 HStack(spacing: 10) {
                     if game.human == .away { Image(systemName: "arrow.left") }
                     Text("ARCO RIVAL")
@@ -129,6 +135,11 @@ struct LiveMatchView: View {
             .lineLimit(1).minimumScaleFactor(0.58)
             .frame(maxWidth: min(100, max(45, Double(label.count)*15)) * scale)
             .foregroundStyle(side == game.human ? Stadium.lime : Color.white)
+            .overlay(alignment: .bottom) {
+                if side == game.human {
+                    Capsule().fill(Stadium.lime).frame(height: 4).offset(y: 7)
+                }
+            }
     }
 
     @ViewBuilder private var callout: some View {
@@ -214,7 +225,7 @@ struct LiveMatchView: View {
         ZStack {
             Stadium.ink.opacity(0.81)
             HStack(spacing: 18) {
-                if !confirming && game.phase != .penalties {
+                if !confirming && !game.easy && game.phase != .penalties {
                     LiveControlGuide()
                 }
                 pauseActions
@@ -252,12 +263,18 @@ struct LiveMatchView: View {
         .overlay(RoundedRectangle(cornerRadius: 34).stroke(Stadium.line))
     }
 
+    private var resultTitle: String {
+        guard let winner = game.winner else { return "EMPATE" }
+        if game.bothTeams { return "GANÓ " + team(winner).short.uppercased() }
+        return winner == game.human ? "¡GANASTE!" : "GANÓ EL RIVAL"
+    }
+
     private func result(_ report: MatchReport, scale: CGFloat) -> some View {
         ZStack {
             Stadium.ink.opacity(0.85)
             VStack(spacing: 22 * scale) {
                 Text("FINAL DEL PARTIDO").tracking(3).font(Stadium.type(17 * scale)).foregroundStyle(Stadium.ice)
-                Text(game.winner == nil ? "EMPATE" : game.winner == game.human ? "¡GANASTE!" : "GANÓ EL RIVAL")
+                Text(resultTitle)
                     .font(Stadium.headline(63 * scale)).foregroundStyle(Stadium.lime)
                 HStack(alignment: .center, spacing: 20 * scale) {
                     resultSide(home, scale: scale)

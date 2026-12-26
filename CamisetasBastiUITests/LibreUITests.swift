@@ -2,11 +2,13 @@ import XCTest
 
 @MainActor
 final class LibreUITests: XCTestCase {
-    private func start(duration: Double = 99) -> XCUIApplication {
+    private func start(duration: Double = 99, seed: UInt64? = nil, reduced: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting"]
+        if reduced { app.launchArguments.append("--match-reduce-motion") }
+        if let seed { app.launchEnvironment["LIBRE_QA_SEED"] = String(seed) }
         if duration != 99 {
             app.launchEnvironment["LIBRE_QA_DURATION"] = "\(duration)"
         } else {
@@ -49,7 +51,12 @@ final class LibreUITests: XCTestCase {
         let score = element(app, "live.score")
         XCTAssertTrue(score.waitForExistence(timeout: 8))
         capture("04 Saque inicial")
-        let ids = ["live.stick", "live.pass", "live.through", "live.shoot", "live.sprint", "live.pause"]
+        let ids = ["live.stick", "live.pass", "live.shoot", "live.pause"]
+        XCTAssertFalse(app.buttons["live.through"].exists)
+        XCTAssertFalse(app.buttons["live.sprint"].exists)
+        XCTAssertGreaterThanOrEqual(app.buttons["live.shoot"].frame.width, 120)
+        XCTAssertGreaterThanOrEqual(app.buttons["live.pass"].frame.width, 96)
+        XCTAssertFalse(app.buttons["live.shoot"].frame.intersects(app.buttons["live.pass"].frame))
         let controls = ids.map { app.buttons[$0] }
         for control in controls {
             XCTAssertTrue(control.exists, "\(control)")
@@ -230,6 +237,7 @@ extension LibreUITests {
     func testFullFriendlyAndRematch() {
         let app = start()
         press(app, "home.friendly")
+        press(app, "lineup.normal")
         press(app, "lineup.play")
         let stick = app.buttons["live.stick"]
         let done = app.buttons["live.finish"]
@@ -294,5 +302,84 @@ extension LibreUITests {
         XCTAssertEqual(score.value as? String, "Minuto 1")
         XCTAssertEqual(score.label.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init), [0,0])
         XCTAssertTrue(stick.exists)
+    }
+}
+
+extension LibreUITests {
+    private func waitForTeam(_ team: String, in app: XCUIApplication, timeout: Double = 6) {
+        let score = element(app, "live.score")
+        let condition = NSPredicate(format: "value ENDSWITH[c] %@", team)
+        let ready = XCTNSPredicateExpectation(predicate: condition, object: score)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: timeout), .completed, String(describing: score.value))
+    }
+
+    func testEasyScoresForBothTeamsWithSingleTaps() {
+        let app = start(seed: 1)
+        press(app, "home.friendly")
+        XCTAssertTrue(app.buttons["lineup.easy"].isSelected)
+        press(app, "lineup.both")
+        XCTAssertTrue(app.buttons["lineup.both"].isSelected)
+        capture("30 Ambos equipos")
+        press(app, "lineup.play")
+        waitForTeam("ARG", in: app)
+        let start = Date()
+        for (dx, side, expected) in [(80.0, "FRA", [1,0]), (-80.0, "ARG", [1,1])] {
+            let origin = app.buttons["live.stick"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+            origin.press(forDuration: 0.08, thenDragTo: origin.withOffset(.init(dx: dx, dy: 0)),
+                         withVelocity: .fast, thenHoldForDuration: 3.4)
+            capture(dx > 0 ? "31 Avance ARG" : "34 Avance FRA")
+            app.buttons["live.shoot"].tap()
+            XCTAssertTrue(app.staticTexts["¡GOL!"].waitForExistence(timeout: 4))
+            capture(dx > 0 ? "32 Gol ARG" : "35 Gol FRA")
+            waitForTeam(side, in: app)
+            XCTAssertTrue(app.buttons["live.shoot"].exists)
+            let score = element(app, "live.score").label
+            XCTAssertEqual(score.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init), expected)
+            capture(dx > 0 ? "33 Saque FRA" : "36 Saque ARG")
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 60)
+    }
+
+    func testEasyDiagonalWithFixedVisitorAndReducedMotion() {
+        let app = start(seed: 1, reduced: true)
+        press(app, "home.friendly")
+        press(app, "lineup.both")
+        press(app, "lineup.away")
+        XCTAssertFalse(app.buttons["lineup.both"].isSelected)
+        XCTAssertTrue(app.buttons["lineup.away"].isSelected)
+        press(app, "lineup.play")
+        let origin = app.buttons["live.stick"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+        origin.press(forDuration: 0.08, thenDragTo: origin.withOffset(.init(dx: -80, dy: 28)),
+                     withVelocity: .fast, thenHoldForDuration: 3.4)
+        capture("40 Diagonal visitante")
+        app.buttons["live.shoot"].tap()
+        XCTAssertTrue(app.staticTexts["¡GOL!"].waitForExistence(timeout: 4))
+        let score = element(app, "live.score").label
+        XCTAssertEqual(score.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init), [0,1])
+        let defend = app.buttons.matching(NSPredicate(format: "identifier == 'live.shoot' AND label == 'QUITE'")).firstMatch
+        XCTAssertTrue(defend.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["live.pass"].label, "CAMBIAR")
+        capture("41 Defiende visitante")
+    }
+
+    func testBothTeamsFollowRealSavesAndKeepTheBallAcrossPause() {
+        let app = start(seed: 1)
+        press(app, "home.friendly")
+        press(app, "lineup.both")
+        press(app, "lineup.play")
+        waitForTeam("ARG", in: app)
+        press(app, "live.shoot")
+        let inFlight = element(app, "live.score").value as? String
+        XCTAssertTrue(inFlight?.uppercased().hasSuffix("ARG") == true)
+        capture("37 Pelota en vuelo")
+        waitForTeam("FRA", in: app)
+        capture("38 Ataja FRA")
+        press(app, "live.pause")
+        press(app, "live.resume")
+        XCTAssertEqual(app.buttons["live.shoot"].label, "TIRO")
+        press(app, "live.shoot")
+        waitForTeam("ARG", in: app, timeout: 10)
+        capture("39 Recupera ARG")
+        XCTAssertEqual(app.buttons["live.shoot"].label, "TIRO")
     }
 }

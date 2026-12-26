@@ -43,6 +43,8 @@ struct MatchRoom: View {
     @State private var home: Team
     @State private var away: Team
     @State private var selected: MatchSide
+    @State private var difficulty = LiveMatch.Difficulty.easy
+    @State private var bothTeams = false
     @State private var stage = Stage.lineup
     @State private var editing: MatchSide?
     @State private var session = UUID()
@@ -74,7 +76,7 @@ struct MatchRoom: View {
                 }
             case .live:
                 LiveMatchView(home: home, away: away, human: selected, knockout: knockout,
-                              friendly: finish == nil, exit: {
+                              difficulty: difficulty, bothTeams: bothTeams, friendly: finish == nil, exit: {
                     if finish == nil { stage = .lineup } else { dismiss() }
                 }, replay: { session = UUID() }, finish: close)
                 .id(session)
@@ -111,13 +113,17 @@ struct MatchRoom: View {
                 Spacer(minLength: 8)
                 HStack(spacing: 0) {
                     side(.home, kit: kits.0, scale: scale)
-                    Text("VS").font(Stadium.headline(55 * scale)).foregroundStyle(.white.opacity(0.4))
-                        .frame(width: 110 * scale)
+                    bothButton(kits, scale: scale)
                     side(.away, kit: kits.1, scale: scale)
                 }
                 .frame(maxWidth: 1070 * scale)
-                Spacer(minLength: 12)
-                HStack(spacing: 18) {
+                Spacer(minLength: 8)
+                HStack(spacing: 8) {
+                    mode(.easy, "FÁCIL", "star.fill")
+                    mode(.normal, "NORMAL", "gamecontroller.fill")
+                }
+                .padding(.bottom, 16 * scale)
+                HStack(spacing: 16) {
                     Button { stage = .live } label: {
                         Label("JUGAR", systemImage: "gamecontroller.fill").frame(minWidth: 222 * scale)
                     }.buttonStyle(StadiumButton(primary: true, height: max(60, 76 * scale)))
@@ -128,7 +134,7 @@ struct MatchRoom: View {
                         .accessibilityIdentifier("lineup.simulate")
                 }
             }
-            .padding(.horizontal, 42).padding(.vertical, max(16, 31 * scale))
+            .padding(.horizontal, 42).padding(.vertical, max(16, 24 * scale))
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .background(StadiumBackdrop())
@@ -144,12 +150,64 @@ struct MatchRoom: View {
         }
     }
 
+    private func mode(_ value: LiveMatch.Difficulty, _ name: String, _ icon: String) -> some View {
+        let active = difficulty == value
+        return Button {
+            difficulty = value
+            SoundManager.shared.playTap()
+        } label: {
+            HStack(spacing: 8) {
+                Label(name, systemImage: icon)
+                Image(systemName: "checkmark").opacity(active ? 1 : 0)
+            }
+            .font(Stadium.type(17))
+            .frame(width: 168, height: 56)
+            .foregroundStyle(active ? Stadium.ice : .white)
+            .background(Stadium.panel, in: Capsule())
+            .overlay(Capsule().stroke(active ? Stadium.ice : Stadium.line, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier(value == .easy ? "lineup.easy" : "lineup.normal")
+    }
+
+    private func bothButton(_ kits: (MatchKitStyle, MatchKitStyle), scale: CGFloat) -> some View {
+        Button {
+            bothTeams.toggle()
+            SoundManager.shared.playTap()
+        } label: {
+            VStack(spacing: 8) {
+                HStack(spacing: -8) {
+                    ShirtView(team: home, kit: kits.0.isHomeKit ? "home" : "away",
+                              size: 60 * scale, mode: .color, matchNumber: kits.0.number(for: 9))
+                    ShirtView(team: away, kit: kits.1.isHomeKit ? "home" : "away",
+                              size: 60 * scale, mode: .color, matchNumber: kits.1.number(for: 9))
+                }
+                Image(systemName: "arrow.left.arrow.right").font(Stadium.type(22))
+                Text("AMBOS").font(Stadium.type(17))
+            }
+            .foregroundStyle(bothTeams ? Stadium.lime : .white)
+            .frame(width: max(104, 144 * scale))
+            .padding(.vertical, 16)
+            .background(Stadium.panel, in: RoundedRectangle(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24)
+                .stroke(bothTeams ? Stadium.lime : Stadium.line, lineWidth: bothTeams ? 3 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Controlar ambos equipos")
+        .accessibilityAddTraits(bothTeams ? .isSelected : [])
+        .accessibilityIdentifier("lineup.both")
+        .padding(.horizontal, 16 * scale)
+    }
+
     private func side(_ side: MatchSide, kit: MatchKitStyle, scale: CGFloat) -> some View {
         let team = side == .home ? home : away
-        let yours = selected == side
+        let yours = bothTeams || selected == side
         let id = side == .home ? "home" : "away"
         return VStack(spacing: 8) {
             Button {
+                bothTeams = false
                 selected = side
                 SoundManager.shared.playTap()
             } label: {
@@ -157,7 +215,7 @@ struct MatchRoom: View {
                     Label(yours ? "TU EQUIPO" : "RIVAL", systemImage: yours ? "checkmark.circle.fill" : "cpu")
                         .font(Stadium.type(max(15, 18 * scale))).tracking(1)
                         .foregroundStyle(yours ? Stadium.lime : .white.opacity(0.74))
-                    ShirtView(team: team, kit: kit.isHomeKit ? "home" : "away", size: 227 * scale, mode: .color,
+                    ShirtView(team: team, kit: kit.isHomeKit ? "home" : "away", size: 198 * scale, mode: .color,
                               matchNumber: kit.number(for: 9))
                         .shadow(color: .black.opacity(0.42), radius: 15, y: 11)
                     HStack(spacing: 12) {
@@ -165,9 +223,8 @@ struct MatchRoom: View {
                         Text(team.name.uppercased()).font(Stadium.headline(max(22, 32 * scale)))
                             .lineLimit(1).minimumScaleFactor(0.5)
                     }
-                    Label(side == .home ? "ATACÁ A LA DERECHA" : "ATACÁ A LA IZQUIERDA",
-                          systemImage: side == .home ? "arrow.right" : "arrow.left")
-                        .font(Stadium.type(max(13, 15 * scale))).foregroundStyle(Stadium.ice)
+                    Image(systemName: side == .home ? "arrow.right" : "arrow.left")
+                        .font(Stadium.type(24 * scale)).foregroundStyle(Stadium.ice)
                         .opacity(yours ? 1 : 0)
                 }
                 .padding(20 * scale)
