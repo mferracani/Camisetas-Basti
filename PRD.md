@@ -690,6 +690,55 @@ Este addendum incorpora al PRD el flujo de torneo que ya estaba aprobado en `sta
 
 ---
 
+### 4.10 Partidos jugables · V3 · 25 de diciembre de 2026
+
+**Aprobación de Mati, 25 de diciembre de 2026. Solo Libre.** La versión anterior sigue vigente para la simulación. Esta ampliación permite que Basti elija un equipo, conduzca, recupere la pelota y defina el partido con sus acciones en el iPad, incluso sin conexión.
+
+#### Alcance solicitado
+
+- Poder jugar los partidos que hoy se pueden simular. Conservar la simulación y la elección manual del resultado.
+- Mover al futbolista con el pulgar izquierdo. Usar el derecho para pasar, patear y quitar. Poder hacer ambas cosas a la vez.
+- Mejorar la presentación de la app, la lectura del partido y el movimiento colectivo. Usar recursos del proyecto y una identidad propia.
+
+#### Decisiones aprobadas para Libre
+
+1. Ofrecer la elección por encuentro en grupos y eliminatorias del Mundial, copa de clubes y liga corta. Agregar un amistoso desde el inicio para probar dos equipos del catálogo sin alterar ningún torneo. Se puede elegir cualquiera de los dos lados.
+2. Jugar contra la máquina, con once por equipo y arqueros automáticos. El tiempo reglamentario dura 99 segundos de juego, con pausa. El marcador empieza en cero y se resuelve en vivo. La simulación automática conserva su ritmo, cambios y repetición.
+3. Controlar libremente a un jugador a la vez, con o sin pelota, durante todo el encuentro. El usuario elige el rumbo, ritmo, momento y tipo de acción. El resto del equipo se ofrece, se desmarca o cubre espacios. El único modo de control es Libre, sin piloto automático.
+4. Permitir empates en grupos, liga y amistoso. En cruces eliminatorios empatados, jugar la tanda eligiendo dónde patear y hacia dónde atajar, con definición por pares si siguen iguales. Guardar los penales aparte del resultado de cancha.
+5. Mejorar la interfaz desde el inicio hasta el festejo. Destacar la pelota, el futbolista elegido y la dirección de ataque. Mantener accesibles pintar, álbum y juegos, y extender el tratamiento visual a esas secciones conservando su funcionamiento y progreso.
+6. Conservar SwiftUI, funcionamiento local, escudos, planteles y camisetas. Sin cuentas, red, telemetría, servicios nuevos ni multijugador. No se requiere un motor 3D ni cambiar el formato de los torneos.
+
+#### Qué significa jugar libremente
+
+- **Conducción de 360 grados.** Ir por la banda, recortar, girar hacia el propio arco, frenar, arrancar, cambiar de ritmo y mantener la pelota mientras se pueda proteger. Al soltar la palanca el jugador frena. El equipo sigue en movimiento y el rival puede recuperar.
+- **Ataque.** Pasar al pie en la dirección elegida, incluso atrás, tirar un pase al espacio, centrar desde la banda o buscar el arco en cualquier momento. El toque simple sirve para patear y sostener permite cargar potencia. Importan el ángulo, la distancia y quién se interpone. El control pasa al receptor y permite orientar su primer toque.
+- **Defensa.** Elegir defensor, retroceder para tapar una línea, correr, presionar o meter el pie en el momento elegido. Errar el quite deja espacio. Cambiar de posesión no convierte un toque defensivo ya iniciado en un remate. La pelota puede quedar suelta o rebotar.
+- **Juego continuo.** Los goles, recuperaciones, remates y sus desenlaces surgen de lo que ocurre en cancha. Sin secuencia de ataques obligatoria ni resultado precalculado. Si sale, se repone por lateral, córner o saque de arco según dónde salió y quién tocó último. Se permite pasar en la reposición propia.
+- **Solo Libre.** La dirección indicada manda, aunque esté marcada la línea. No hay selector de asistencia, corrección automática hacia un compañero libre, tiros automáticos ni cambios defensivos que deshagan la elección del jugador.
+
+#### Cómo se evaluará la mejora
+
+| Dimensión | Prueba observable |
+|---|---|
+| Control | Desde el mismo saque se puede retroceder y cambiar de banda, avanzar solo o rematar. Las tres secuencias divergen por las órdenes del usuario. Sin órdenes, el equipo propio no remata solo. Se puede patear sin soltar la dirección. Cancelar el gesto interrumpe la orden. |
+| Juego colectivo | Hay desmarques, cobertura y contraataque. Un quite lejano falla y un defensor cercano puede recuperar. La pelota viaja entre pies, se puede interceptar y el gol requiere cruzar la línea dentro del arco. |
+| Lectura y respuesta | En iPad horizontal de 10 y 12–13 pulgadas se distinguen el equipo propio, el jugador activo, la pelota, el arco y el marcador. Objetivos táctiles de al menos 56 pt, con iconos, texto en mayúsculas y alternativa de movimiento reducido. Objetivo de 60 cuadros por segundo a medir en equipo físico. |
+| Continuidad | Pausar o ir al fondo congela reloj y acciones. Salir sin terminar requiere confirmación y deja el partido pendiente. Al terminar, el torneo recibe una sola vez el resultado visible, incluso si ganó el visitante o hubo penales. |
+| Regresión | Verificar manual, simulación individual y masiva, llaves, liga, álbum y pintura. Comparar capturas y probar una secuencia completa de ataque y defensa. La valoración de disfrute corresponde a Mati y Basti. |
+
+#### Referencias revisadas y decisiones de producto
+
+| Referencia | Qué se observó | Aplicación en Basti |
+|---|---|---|
+| [EA SPORTS FC 27, jugabilidad de consola y PC](https://www.ea.com/games/ea-sports-fc/fc-27/news/pitch-notes-fc27-gameplay-deep-dive) | Orientar el pase al espacio, elegir el momento del quite y aprovechar carreras de compañeros. | Respetar el rumbo del pase y dar ventaja a un defensor bien ubicado que actúa a tiempo. |
+| [FC Mobile 27](https://www.ea.com/games/ea-sports-fc/fc-mobile) y [notas móviles de la temporada 26](https://www.ea.com/games/ea-sports-fc/fc-mobile/news/fc-mobile-26-update-gameplay) | Partida rápida, acciones contextuales, anticipación del receptor, peso de la postura al rematar y visibilidad de la pelota. | Amistoso directo, conducción y acciones simultáneas. Un pase al espacio debe poder alcanzar al compañero en carrera. |
+| [eFootball, ayuda inteligente](https://www.konami.com/efootball/es/page/overview) | Asistencia de regate, receptor, potencia y posición defensiva. | Se descartó la ayuda inteligente por decisión de Mati. Se conservan los comandos simples. |
+| [First Touch Games, cambio de jugador](https://support.ftgames.com/hc/en-us/articles/360008831518-Why-are-my-players-auto-switching-all-the-time) | Permite regular cuánto interviene la selección automática. | Mantener al defensor elegido mientras el usuario cubre una zona. |
+| [Apple, controles de juego](https://developer.apple.com/design/human-interface-guidelines/game-controls) | Controles al alcance de los pulgares y respuesta visible aunque el dedo tape el control. | Verificar en iPad que se pueda correr y ejecutar una acción a la vez sin perder de vista la jugada. |
+
+---
+
 ## 5. BACKEND & DATOS LOCAL-FIRST
 
 **IMPORTANTE:** Solo datos locales. No backend remoto.

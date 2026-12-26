@@ -1,5 +1,15 @@
 # Security Review — Camisetas Basti
 
+## Libre · 25 de diciembre de 2026
+
+**Revisión del contrato y del código en la rama local.** El juego usa exclusivamente los equipos del catálogo. Las posiciones, el historial de tiros, la orden pendiente y la semilla del rival quedan en memoria. La pausa y la salida limpian las órdenes. El amistoso no escribe resultados. La liga sigue usando su clave local por país y se mantiene la clave anterior de la colección.
+
+- Revisados los fuentes de aplicación, la configuración de compilación, el plist y los archivos agregados. Sin nuevas bibliotecas, conexiones, autenticación, permisos de cámara o micrófono, ubicación, seguimiento, compras o publicidad. Las referencias web del catálogo son comentarios. No hay llamadas para subir capturas.
+- La entrada simultánea se procesa en las áreas de juego con UIKit. Las coordenadas de toque no se registran. El indicador opcional de tiempos de dibujo y la duración de prueba están limitados a Debug. El contenido de las capturas queda en los resultados de XCTest y en la carpeta local de QA, fuera del paquete.
+- El audio de cancha se genera en el dispositivo y respeta la sesión de sonido ambiental. Los mensajes de error de audio existentes no incluyen información del jugador. La portada nueva es un recurso JPG local. No se detectaron secretos ni archivos de credenciales en los cambios.
+- Verificación de Release para destino genérico iOS, sin firma. El ejecutable arm64 compiló y el plist del paquete pasó `plutil -lint`. La inspección con `strings` no encontró `LIBRE_QA_DURATION`, `--match-preview`, `--motion-diagnostics`, `MATCH_PREVIEW_MOMENT`, `MATCH-RENDER` ni `MATCH-CLOCK`. Ningún video ni guía de prueba forma parte de la app.
+- Verificación estática con búsqueda de APIs de red, identificación publicitaria, analítica, registro, claves y permisos. `plutil -lint Resources/Info.plist` correcto. Sin hallazgos bloqueantes en este cambio. Esta revisión no es una certificación regulatoria ni autoriza una publicación.
+
 ## Movimiento y pelota · 14 de diciembre de 2026
 
 Revisión estática de los cambios sobre c03d098. Posiciones, fases de carrera, muestras de la pelota y señales visuales son datos temporales del partido local. Sin nuevas dependencias, servicios, permisos, identificadores, enlaces, telemetría ni escrituras persistentes. Las pruebas usan semillas fijas. El video de comparación queda fuera del bundle. Sin hallazgos bloqueantes en estos cambios.

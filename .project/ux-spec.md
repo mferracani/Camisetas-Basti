@@ -1,5 +1,87 @@
 # UX Spec — Torneo simulado
 
+## V3 · Libre · 25 de diciembre de 2026
+
+**Tesis visual.** La camiseta que elegís en el vestuario pasa a la cancha. El mismo escudo identifica tu lado en el marcador y el festejo. El césped y la pelota ocupan el centro. Los pulgares tienen las esquinas inferiores. La referencia es una transmisión deportiva con identidad propia de Basti.
+
+### 1. Llegar a jugar
+
+~~~
+┌─ INICIO ──────────────────────────┐  ┌─ TORNEOS ───────────────────────────────┐
+│ CAMISETAS BASTI                   │  │ ← MUNDIAL 2026       [PARTIDOS] [MANUAL]│
+│                                   │  │ [GRUPOS] [LLAVES]     [SIMULAR TODO]    │
+│ [PARTIDO RÁPIDO]   camiseta       │  │                                         │
+│ [TORNEOS]          y pelota       │  │ GRUPO A    MEX  VS  RSA   [▶]           │
+│                                   │  │            KOR  1–0  CZE               │
+│ [PINTAR]   [ÁLBUM]    [JUEGOS]    │  │ CLUBES     [COPA]  [LIGA]              │
+└───────────────────────────────────┘  └─────────────────────────────────────────┘
+
+┌─ PREVIA ──────────────────────────────────────────────────────────────────────┐
+│ [←]                         ELEGÍ TU EQUIPO                                   │
+│                                                                               │
+│         CAMISETA LOCAL           VS           CAMISETA VISITANTE              │
+│       [✓ ARGENTINA →]                            [← FRANCIA]                  │
+│        [CAMBIAR]                                  [CAMBIAR]                   │
+│                          [▶ JUGAR]   [SIMULAR]                                │
+└───────────────────────────────────────────────────────────────────────────────┘
+~~~
+
+- **Amistoso.** Inicio → PARTIDO RÁPIDO → previa. Tocá CAMBIAR en cualquiera de los lados para elegir una selección o club por país y escudo. El rival ya seleccionado queda inhabilitado. Tocá una camiseta para elegir tu lado. JUGAR arranca el partido, SIMULAR conserva la transmisión. Volver o terminar deja todos los torneos intactos.
+- **Torneos.** Inicio → TORNEOS → PARTIDOS → cruce disponible → misma previa, con equipos fijos. Se puede jugar con el visitante. En liga se preselecciona el favorito si participa. La flecha marca el arco rival. Al volver se conserva la competencia. MANUAL elige resultados y la acción masiva completa los pendientes. Se mantienen el sorteo, la edición del Mundial, las llaves y las fechas de liga.
+- **Colección.** PINTAR → país → equipo → local o visitante → lienzo → ficha. ÁLBUM conserva progreso y filtros. JUEGOS conserva los accesos actuales. El inicio y los menús usan un fondo de estadio, tipografía deportiva y acentos de camiseta. Las vistas de colección comparten cabecera e iconos y preservan una superficie tranquila para el dibujo.
+
+### 2. Jugar con ambos pulgares
+
+**Revisión tras consultar la [galería oficial de iPad](https://apps.apple.com/ar/app/ea-sports-fc-futbol-mobile-27/id1094930513?platform=ipad).** Usar cuatro acciones en arco, con PIQUE más grande abajo a la derecha, PASE a su izquierda, HUECO sobre el pase y TIRO más arriba a la derecha. Radar pequeño en el centro inferior para ubicar a los compañeros fuera de cámara. Los esquemas de posición siguientes prevalecen sobre la primera distribución en rombo.
+
+![Distribución de ataque](libre-ataque.svg)
+
+![Distribución de defensa](libre-defensa.svg)
+
+~~~
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ [ARG  1  0  FRA  32′]       ARCO RIVAL →                         [Ⅱ]       │
+│                                                                               │
+│                                   ▾                                           │
+│                  ○                10 •                   ○                    │
+│                              ○                ○                               │
+│                                                                     (TIRO)    │
+│        ╭───────╮                                           (HUECO)             │
+│        │   ● ↗ │                ┌───┬───┐                                     │
+│        ╰───────╯                └───┴───┘                (PASE)     (PIQUE)   │
+└───────────────────────────────────────────────────────────────────────────────┘
+
+        CON PELOTA                    SIN PELOTA                   PENALES
+                  TIRO                         QUITE
+       HUECO                       PRESIÓN                ┌────────┬─────┬──────┐
+     PASE        PIQUE          CAMBIAR        PIQUE      │   ↖    │  ↑  │  ↗   │
+                                                          └────────┴─────┴──────┘
+~~~
+
+- **Izquierda.** Palanca de 360° con base visible que toma el pulgar al tocar su zona. Poco recorrido para conducción corta, más recorrido para correr. Al soltar vuelve al centro. El jugador activo lleva un indicador sobre la cabeza y un aro a los pies. El balón tiene sombra y contraste propios.
+- **Derecha.** Cuatro botones grandes con icono, nombre corto y confirmación exterior al dedo. PIQUE se mantiene apretado. PASE va al pie en la dirección indicada, HUECO adelanta la pelota y mantenerlo permite un centro. TIRO al toque o cargado al soltar, con potencia visible. Se apunta con la dirección vertical hacia uno u otro palo. La posición, el ángulo y los rivales afectan el desenlace. Sin palanca se conserva el rumbo del futbolista. En el saque del medio, tocar PASE sin indicar rumbo juega corto al compañero de al lado. Si orientás la palanca, manda tu dirección. Un tiro de primera se cancela si el pase lo recibe otro jugador.
+- **Defender.** CAMBIAR elige otro defensor cercano y también se puede tocar un compañero en la cancha para seleccionarlo. PRESIÓN mantenida acerca al defensor al rival. QUITE intenta recuperar si está a distancia. Se puede dejar pasar al atacante para cerrar una línea. PIQUE mantiene su posición. Si el jugador elegido queda fuera de cámara, su número y una flecha indican dónde encontrarlo. Al cambiar la posesión se cancela la carga anterior. El dedo que estaba presionando no puede disparar una nueva acción hasta soltar.
+- **Pelota libre.** El receptor puede moverse antes de que llegue el pase. Una intercepción cambia el control al nuevo dueño. Un rebote se disputa en la cancha. En laterales, córners y saque de arco se muestra quién repone y se orienta la salida. En penales se toca izquierda, centro o derecha según indique PATEÁ o ATAJÁ.
+- **Cámara.** Vista lateral elevada que sigue la acción y deja ver hacia dónde avanzar. Cancha a pantalla completa. El marcador agrupa minuto, escudos y goles arriba. La franja de relato de la simulación se libera durante el juego. Las manos no deben ocultar al poseedor al llegar a la línea. Gol al cruzar el arco, breve festejo y nuevo saque.
+
+### 3. Interrumpir, terminar y volver
+
+~~~
+┌─ PAUSA ────────────────────────────┐   ┌─ FINAL ────────────────────────────────┐
+│ [SEGUIR]     [SONIDO]              │   │           ARG  2 – 2  FRA              │
+│ [SALIR] → [VOLVER] [SALIR SIN     │   │            PENALES 4 – 3               │
+│                    GUARDAR]        │   │      [VOLVER AL TORNEO]                │
+└────────────────────────────────────┘   └────────────────────────────────────────┘
+~~~
+
+- La pausa incluye un recordatorio de los controles con y sin pelota. Pausa o segundo plano detienen reloj, pelota, gestos y sonido. SEGUIR requiere nuevos toques. Si se abandona el cruce queda pendiente. Al volver desde el final se aplica una sola vez el resultado. Grupos, liga y amistoso admiten empate. En eliminación directa, tanda con cinco por lado, cierre anticipado o muerte súbita por pares. Si se gana la final del torneo se conserva el festejo de campeón.
+- En el Mundial, las semifinales alimentan dos cruces independientes. Los ganadores juegan el título (M104) y los perdedores el tercer puesto (M103). Ambos admiten JUGAR, SIMULAR o elección manual. SIMULAR TODO conserva los partidos cerrados. El contador indica la cantidad de partidos completos de los 104.
+- En amistosos se ofrece revancha y salida a la previa. La simulación automática sigue teniendo pausa, cambios, sonido y repetición.
+- Sin red ni espera de descarga. Si faltan rivales el cruce no se abre. Si una imagen falla, se muestra su escudo dibujado. Los partidos cerrados muestran resultado. Los disponibles se reconocen por su acción de juego.
+- **Adaptación.** En iPad de 10 a 13 pulgadas horizontal el campo usa el tamaño disponible. Controles de 56 pt o más sin superposición, preferentemente 72–96 pt en acciones. En espacios menores se reducen márgenes y textos secundarios antes que los controles. Indicadores distinguibles por forma, VoiceOver para acciones y resultado. Con Reducir movimiento se mantiene la respuesta directa, se evitan acercamientos y festejos con destellos. Pulsación inmediata y liberación breve, sin demorar órdenes por la animación.
+
+**Handoff.** Luego de la aprobación de Mati, el diseño de datos debe distinguir el partido en vivo del simulado, conservar los registros de cada competencia y evitar que una salida incompleta avance la llave.
+
 ## Iteración de juego colectivo — 2026-09-07
 
 Mati validó la fluidez de la carrera pero rechazó la simulación por repetitiva y aburrida. Dentro del mismo modal aprobado: combinar paredes (pasar y seguir corriendo), pases al espacio, cambios de frente, desbordes y centros, conducciones y contraataques tras recuperar. Quien pierde la pelota presiona o retrocede; quien la gana tiene salida y compañeros que se ofrecen. Los defensores marcan, cubren al compañero que sale y cierran líneas de pase. Los ataques también pueden perderse antes de llegar al remate. Los apoyos tienen funciones y recorridos diferentes, sin desplazar todo el equipo en bloque. La jugada se debe entender mirando cancha/pelota, con el relato como complemento. Se conservan cámara fija, kits, fluidez, duración de 110 s, Reduce Motion y el resultado/avance aprobados.

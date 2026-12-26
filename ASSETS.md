@@ -1,19 +1,10 @@
 # Assets Requeridos — Camisetas Basti
 
-Esta guía lista todos los archivos binarios que faltan para compilar y subir la app. Los archivos de código Swift ya están completos.
+La colección y la cancha usan los recursos locales del catálogo.
 
----
+## 1. Tipografía y portada
 
-## 1. Fuentes (Fonts/)
-
-Descargar **Nunito** desde Google Fonts: https://fonts.google.com/specimen/Nunito
-
-| Archivo | Peso | Dónde poner |
-|---------|------|-------------|
-| `Nunito-Black.ttf` | 900 | `CamisetasBasti/Fonts/Nunito-Black.ttf` |
-| `Nunito-Bold.ttf` | 700 | `CamisetasBasti/Fonts/Nunito-Bold.ttf` |
-
-**Importante:** Agregar a `Build Phases > Copy Bundle Resources`. Ya están referenciadas en `Info.plist` bajo `UIAppFonts`.
+La función `Stadium.type` usa la familia redondeada del sistema. Los títulos usan `Stadium.headline`. El repositorio no incluye los dos archivos Nunito de la primera propuesta. No se necesita descargar fuentes. La portada de estadio creada para la app está en `Resources/Assets.xcassets/MatchNight.imageset`, sin datos de usuario ni peticiones de red.
 
 ---
 
@@ -60,18 +51,7 @@ Crear un icono cuadrado con fondo crema `#FEF9E7` y una camiseta estilizada.
 
 ## 4. Launch Screen
 
-**Opción A — SwiftUI (recomendada para iOS 14+):**
-
-Crear `LaunchScreen.storyboard` en Xcode o usar la nueva API de launch screen en `Info.plist` (ya incluido).
-
-El `LaunchBackground` color y `LaunchImage` deben crearse en `Assets.xcassets`:
-- `LaunchBackground`: Color sólido `#FEF9E7`
-- `LaunchImage`: Logo "CB" centrado, fondo transparente
-
-**Opción B — Storyboard:**
-Crear `Base.lproj/LaunchScreen.storyboard` con:
-- Background color: `#FEF9E7`
-- Label centrado: "CAMISETAS BASTI" en Nunito-Black
+`Resources/Info.plist` usa `UILaunchScreen` con el color `LaunchBackground` y el recurso `LaunchImage`. Luego se muestra `SplashView` y el inicio.
 
 ---
 

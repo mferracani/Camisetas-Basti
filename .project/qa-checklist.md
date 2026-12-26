@@ -1,5 +1,52 @@
 # QA Checklist — Camisetas Basti
 
+## Partidos jugables V3 · Libre · 25 de diciembre de 2026
+
+Rama `codex/feat-partidos-jugables` desde `882b99a`. Xcode 26.4.1, Swift 6 y simuladores en horizontal. Para repetir, ver [Verificación local](../README.md#verificación-local). Usar un simulador de prueba. La prueba de camiseta completa la de Boca y la liga modifica el guardado del simulador.
+
+### Juego, controles y resultados
+
+- [x] 127 unitarias en verde. Las 28 de `LiveMatchTests` verifican que el saque espere la orden, que el mismo arranque admita retroceso, conducción o tiro, el manejo independiente de palanca y acciones, el primer toque al receptor indicado, la carga al soltar, el cambio de defensor, el quite con distancia y el enfriamiento. Se cubren intercepción, rebote, postes, pelota que cruza la línea, tiro al final, reposiciones y definición por pares.
+- [x] La palanca y el arco tienen superficies de toque independientes. Las pruebas comprueban que pausar cancele la carga, que mantener presión al recuperar no se convierta en pase y que elegir un jugador no lo mueva hasta recibir dirección. Hay casos para las posiciones de cámara y radar y la indicación del jugador fuera del campo visible en ambos tamaños.
+- [x] La copa se completa en dos órdenes de juego en los seis países del catálogo, con 166 cruces en total. Se comprueba el pase libre y que no se duplique un resultado ni se borre la otra rama. En el Mundial, M103 y M104 se resuelven con los equipos correctos. Cambiar una semifinal manualmente invalida ambos partidos de medalla y conserva la otra semifinal. Elegir al ganador vigente preserva el marcador y la tanda.
+- [x] Compilación Release sin firma para el destino genérico iOS (arm64) y para simulador (arm64 y x86_64). Los plist y el archivo del proyecto son válidos. La única advertencia de compilación observada corresponde a la omisión de metadatos de App Intents. La app no usa ese framework. Ver [revisión de seguridad](security-review.md).
+
+### Interfaz y rendimiento en iPad horizontal
+
+- [x] Corrida completa final en el simulador iPad Pro de 13 pulgadas con iPadOS 26.4.1. Pasaron 146 de 146 casos, 127 unitarios y 19 de interfaz, sin omitidos ni fallos esperados. Se revisaron capturas de ambos tamaños. Los totales por destino se pueden consultar en los resúmenes de Xcode exportados a `build/Libre/Pruebas` en esta Mac.
+- [x] Simulador de 10ª generación con iPadOS 26.4.1. La primera pasada en verde cubrió 123 pruebas unitarias y 19 de interfaz. Tras el ajuste de los remates largos se repitió Libre en este tamaño, con sus 28 unitarias y 6 de interfaz en verde. En la versión Release instalada se verificó la bienvenida y se comparó el ejecutable con el compilado para simulador.
+- [x] Se esperó la entrada de la bienvenida y la apertura del álbum antes de tocar el filtro de país. La prueba pinta la local de Boca, vuelve al inicio y comprueba esa camiseta completada junto con las de otros equipos. Se corroboraron la copa argentina de 30 clubes, los penales en la simulación, la repetición, el banco, la pausa y el segundo plano.
+- [x] El amistoso de extremo a extremo usa el reloj de 99 segundos y verifica ataque, defensa, final y revancha 0–0. Resuelve las coordenadas de los botones al sacar para que un gesto en curso sobreviva al silbato final. Los casos con reloj breve usan una variable exclusiva de Debug. Comprueban el cambio de rival, la interrupción sin resultados parciales, el visitante en el Mundial y su marcador después de simular todo, la tanda de la copa y el empate de liga en la misma fecha.
+- [x] En el simulador de 10 pulgadas, con el motor final, se registraron 24 ventanas de 240 intervalos, con una media de 55,4 cuadros/s y 2,35 ms de dibujo por actualización. En el de 13 pulgadas, 17 ventanas con una media de 40,5 cuadros/s y 2,91 ms. `MatchRenderProbe` mide el comienzo y la duración de la operación de dibujo del Canvas en Debug. Las medias dependen de la carga de la Mac. No miden presentaciones de la GPU del iPad.
+
+### Pruebas adicionales del motor
+
+Ejecuciones locales con `swiftc -O`, los tres archivos `Models/Live*.swift` y tipos de apoyo mínimos. Son escenarios deterministas sin interfaz, separados del total de XCTest. Las tres series se repitieron con `sh build/Libre/Pruebas/verificar-motor.sh` y coincidieron los resultados. El material de reproducción de estas series está en la carpeta local de evidencias de esta Mac, excluida de Git. Los casos de regresión que cubren los hallazgos forman parte de `LiveMatchTests`.
+
+- 96 partidos de 99 segundos con cuatro secuencias de órdenes, 24 por secuencia y ambos lados de la cancha. Conducir recto sin presionar dio un acumulado de 4 goles a favor y 62 en contra. Con pique y defensa activa fueron 18 y 16. Con cambios de dirección, 43 y 4. Alternando pases y remates, 49 y 18. Son comportamientos programados para comprobar que las decisiones cambian el juego. No miden la dificultad para un niño.
+- 1.024 partidos alternando lado, eliminación o empate permitido y entregas de tiempo a 30, 60, 120 Hz o irregulares. Se verificaron posiciones y velocidades finitas, 22 jugadores, pertenencia del seleccionado, reloj, registro de goles y resultado reglamentario y de tanda. Todos cerraron, con 6.495.826 avances del reloj de prueba. Hubo laterales, córners, saques de arco, postes, atajadas, bloqueos y penales.
+- En esa exploración apareció un remate muy largo que seguía marcado como tiro aun cuando rodaba lento. Se corrigieron la anticipación de la intercepción, el control de pelotas lentas, la disputa entre compañeros y rivales y la salida del arquero. En una serie dirigida de 400 remates desde ambos arcos, el percentil 95 del tiempo hasta recuperar o detener el juego pasó de 7,52 a 3,83 s. El máximo pasó de 9,10 a 4,63 s. En 92 de 400 jugadas la pelota quedaba suelta a menos de 3 m/s durante más de medio segundo. La serie final registró 0 de 400. Estas cifras describen exclusivamente esa prueba de remates largos.
+
+### Prueba física y aceptación
+
+- [ ] Mati y Basti, en iPad real, probar con ambos pulgares la diagonal, pique, tiro al soltar y cambio de defensor. Probar otro saque por la banda, centro, pérdida, quite y segundo plano. Revisar alcance, sensibilidad, ritmo y comprensión sin leer la guía.
+- [ ] Confirmar controles con VoiceOver, efectos y silencio, Reducir movimiento, navegación en modo avión y estabilidad durante varios partidos. Verificar 60 cuadros/s con Instruments en equipo físico. La tasa de dibujo del simulador es orientativa.
+- [ ] La evaluación subjetiva de la mejora y la autorización de distribución quedan fuera de la verificación local.
+
+**Recomendación de QA.** Lista para prueba física con observaciones de rendimiento y ergonomía. Sin fallos bloqueantes en la verificación local. Los videos muestran una sesión de desarrollo anterior al último ajuste de remates largos. La captura `build/Libre/saque-final.png` corresponde a la corrida final de Libre en 10 pulgadas.
+
+**Incidencia local de Simulator.** Al finalizar la grabación, el primer dispositivo temporal de 10 pulgadas quedó en estado de apagado pendiente. No se encontraron procesos activos de grabación y la eliminación individual agotó su tiempo de espera. No se reiniciaron los servicios compartidos. Las pruebas finales de 10 pulgadas y la instalación de Release se hicieron en un simulador independiente, `Basti Libre iPad 10`.
+
+## Línea de base de Libre · 25 de diciembre de 2026
+
+Antes de cambiar Swift, revisión de `882b99a` en Xcode 26.4.1 con iOS Simulator 26.4, configuración Debug y sin firma.
+
+- Pasaron 96 pruebas unitarias. En el iPad de 10ª generación, `testWorldCupMatchPlaysToCompletionAndSavesGroupScore` reprodujo el partido automático México 2–1 Sudáfrica completo y comprobó la coincidencia del resultado al cerrar.
+- Pasaron las dos pruebas de pausa con el iPad Pro de 13 pulgadas en horizontal. Se comprobó que la repetición recupera el instante oficial y que la sustitución de Messi por Lautaro conserva la pausa.
+- Fallaron las cuatro pruebas antiguas de entrada y colección. En las grabaciones, `testHomeButtonsHaveMinimumSize`, `testBackButtonNavigation` y `testAlbumScreenLoads` quedaron en la bienvenida porque tocan sin esperar a que se habilite la entrada. `testCriticalFlowSplashToPaint` llegó al inicio, pero buscó una etiqueta con el emoji al final. Ninguna alcanzó el lienzo. Xcode también informa la falta de los dos archivos Nunito declarados en Info.plist.
+- La vista previa reproducible de Argentina y Francia con `--match-preview --motion-diagnostics` registró 17 ventanas de 240 intervalos en iPad Pro de 13 pulgadas simulado. Promedio de las tasas por ventana de 43,1 cuadros/s y tiempo medio de dibujo de 2,51 ms. La medida corresponde al Canvas en Debug durante una sesión con otras pruebas, no a los cuadros presentados por la GPU de un iPad físico.
+- La pantalla original de partido usa dos franjas fuera de la cancha para marcador, relato y acciones. En el simulador de 13 pulgadas iniciado en vertical se observaron bandas negras del sistema. Validar el juego con orientación horizontal real del simulador.
+
 ## Ritmo y pelota · 14 de diciembre de 2026
 
 - [x] 74 XCTest de lógica y presentación en paquete aislado en macOS, incluidos tres casos nuevos. Se cubren aceleración y cadencia, recepciones anticipadas sin salto, continuidad después de recuperaciones y salida visible por ambos arcos en 16 partidos. Se mantienen los límites de velocidad y separación.

@@ -1,9 +1,25 @@
 # Project State
 
 ## Fase actual
-match-play-candidate
+Partidos jugables V3 · Libre terminado y verificado localmente. Pendiente de prueba física.
 
-## Gate status
+## Partidos jugables · 25 de diciembre de 2026
+
+- Base local `882b99a`, rama `codex/feat-partidos-jugables`. Mati pidió poder jugar los encuentros, controlar el movimiento a la izquierda y las acciones a la derecha, y mejorar la interfaz y la dinámica.
+- Aclaración de Mati tras la propuesta inicial: quiere jugar libremente y pidió estudiar primero las referencias. Se amplió el PRD con conducción continua de 360 grados, juego sin pelota, control del pase y la defensa, pelota suelta, reposiciones y asistencia opcional. La aclaración no se registra como aprobación.
+- La aprobación del partido automático no cubre el resultado en vivo bajo control del usuario. El alcance y los criterios de la ampliación están en [PRD, sección 4.10](../PRD.md#410-partidos-jugables--v3--25-de-diciembre-de-2026).
+- Gate 1 V3 aprobado por Mati en esta conversación el 25 de diciembre de 2026. «Apruebo el alcance solo con Libre». Se retiró la asistencia opcional.
+- UX. Tras revisar la ficha argentina de FC Mobile 27 para iPad a pedido de Mati, se reemplazó el rombo inicial por un arco de cuatro acciones con radar central. Ver [ataque](libre-ataque.svg), [defensa](libre-defensa.svg) y [flujos](ux-spec.md). La galería muestra el ataque. La defensa es una adaptación propia para el alcance de Libre.
+- Gate 2 V3 aprobado por Mati en esta conversación tras la segunda revisión. «Sí, implementá los controles en arco con radar».
+- Implementación local. Partido rápido y previa común para Mundial, copa y liga. Los dos lados se pueden jugar o simular. La liga sigue guardándose por país. El amistoso y los cruces de copa y Mundial se mantienen en memoria. Solo se entrega un resultado al terminar y volver. Los penales se guardan por separado. La simulación conserva sus cambios y repeticiones.
+- Arquitectura. Swift 6, SwiftUI, Canvas y superficies UIKit para los dedos. El motor de Libre calcula posiciones, pelota y contacto a 60 pasos por segundo y comparte una instantánea con la cámara y el radar. No hay migraciones, nuevos paquetes, permisos ni servicios. Ver [contrato](backend-spec.md) y [seguridad](security-review.md).
+- Presentación. Nueva portada local, inicio, previa, cancha, resultados y menús de torneo y colección. El álbum identifica cada camiseta por equipo y variante. Continúan disponibles los datos previos. Se usan fuentes del sistema porque los dos archivos Nunito declarados en la base estaban ausentes.
+- Correcciones de continuidad. En la copa se distribuyen los pases libres sin cruces vacíos y las ramas pueden jugarse en distinto orden. El Mundial llega a 104 partidos con tercer puesto. Una elección manual que cambia los equipos invalida solo los cruces que ya no corresponden.
+- Evidencia local en [QA](qa-checklist.md) y reproducción en el [README](../README.md). En esta Mac, `build/Libre` conserva la guía interactiva, las capturas y dos videos de prueba. La carpeta está excluida de Git y del paquete de la app.
+- Gate 3 V3 completado localmente. Datos, SwiftUI, seguridad y QA documentados. En el simulador de 13 pulgadas pasaron las 146 pruebas y en el de 10 se repitieron los 34 casos finales de Libre. Compilación Release sin firma para iPad y simulador. Sin publicación, cambios de versión, merge ni envío a TestFlight.
+- Handoff de QA a Mati y Basti. Evaluar en el iPad el alcance de los pulgares, la lectura sin ayuda, la dificultad y el disfrute. Validar sonido, VoiceOver, fluidez y temperatura en sesiones consecutivas. Objetivo de 60 cuadros por segundo pendiente de medición física. La aprobación de producto y controles registrada arriba corresponde al alcance y el diseño.
+
+## Gate status · alcance anterior
 - [x] Gate 1: PRD aprobado
 - [x] Gate 2: UX aprobado
 - [x] Gate 3: Build completo

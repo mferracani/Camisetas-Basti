@@ -1,5 +1,7 @@
 # PRD — Simulacion de partidos en torneos
 
+> Este documento describe la simulación automática original. La ampliación aprobada para jugar en modo Libre está en el [PRD de producto, sección 4.10](../PRD.md#410-partidos-jugables--v3--25-de-diciembre-de-2026).
+
 ## Problema
 La seccion de torneos hoy permite avanzar equipos tocando escudos, pero la experiencia todavia se siente demasiado manual: el equipo pasa de fase porque el usuario lo elige, no porque "jugo" un partido.
 
