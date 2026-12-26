@@ -15,6 +15,7 @@ extension LiveMatch {
         possessionTime = 0
         thinkIn = 0
         let side = restartSide
+        followPossession(side)
         let spot = restartSpot
         let taker: Int
         switch kind {
@@ -215,10 +216,11 @@ extension LiveMatch {
             return ((intercept - p.position) * 5).limited(speed)
         }
         if ball.shot && ball.velocity.dot(p.side.forward) < 0 {
-            if ball.flight > 0.235 {
+            let forgiving = easy && p.side == cpu
+            if ball.flight > (forgiving ? 0.47 : 0.235) {
                 let time = abs((p.position.x - ball.position.x) / max(1, abs(ball.velocity.x)))
                 y = min(38, max(30, ball.position.y + ball.velocity.y * time))
-                speed = 4.30
+                speed = forgiving ? 1.85 : 4.30
             } else {
                 y = p.position.y
             }
@@ -227,15 +229,35 @@ extension LiveMatch {
     }
 
     private func desiredVelocity(_ p: LivePlayer, chaser: Int) -> FieldVector {
+        if easy, p.side == human {
+            if p.slot == ball.receiver && ball.owner == nil {
+                let lead = min(0.38, (ball.position - p.position).length / 28)
+                return ((ball.position + ball.velocity * lead - p.position) * 3).limited(8)
+            }
+            if !attacking, ball.owner != nil, p.slot == chaser,
+               p.slot != selected || input.stick.length < 0.06 {
+                return ((ball.position - p.position) * 4).limited(8)
+            }
+        }
         if p.slot == selected {
             if input.press && !attacking {
                 let target = ball.position + ball.velocity * 0.12
                 return ((target - p.position) * 4.5).limited(8.0)
             }
+            if easy {
+                var motion = input.stick.limited(1) * 8.5
+                // A thumb held toward the old target after a save shouldn't
+                // immediately drive the new keeper through their own goal.
+                if p.keeper, ball.owner == selected, p.side.depth(p.position.x) < 2.5,
+                   motion.dot(p.side.forward) < 0 {
+                    motion.x = 0
+                }
+                return motion
+            }
             return input.stick.limited(1) * (input.sprint ? 9.4 : 6.8)
         }
         if p.slot == ball.owner {
-            return ((cpuTarget - p.position) * 2).limited(p.keeper ? 3.5 : 7.0)
+            return ((cpuTarget - p.position) * 2).limited(p.keeper ? 3.5 : easy ? 5.4 : 7.0)
         }
         if p.keeper { return keeperVelocity(p) }
         let toBall = ball.position - p.position
@@ -243,6 +265,12 @@ extension LiveMatch {
             let lead = ball.shot ? 0.36 : min(0.50, toBall.length / 27)
             let prediction = ball.position + ball.velocity * lead
             return ((prediction - p.position) * 4).limited(8.25)
+        }
+        if easy, p.slot == cpuPresser, attacking, let owner = ball.owner {
+            // Approach the shoulder of a moving runner. Close down a stationary carrier.
+            let pace = min(1, players[owner].velocity.length / 4)
+            let flank = p.position.y < ball.position.y ? -2.3 : 2.3
+            return ((toBall + FieldVector(0, pace * flank)) * 2).limited(4.6)
         }
         if p.slot == cpuPresser && attacking {
             let offset = ball.owner.map { players[$0].velocity * 0.18 } ?? .zero
@@ -261,7 +289,7 @@ extension LiveMatch {
         let cpuChaser = ball.owner == nil ? closest(to: destination, side: cpu) : -1
         // A teammate can contest a loose ball. The selected player always
         // takes the manual input branch in desiredVelocity, even if nearest.
-        let teammate = ball.owner == nil && !ball.shot && ball.receiver == nil
+        let teammate = (ball.owner == nil && !ball.shot && ball.receiver == nil) || (easy && !attacking && ball.owner != nil)
             ? closest(to: destination, side: human) : -1
         for i in players.indices {
             var p = players[i]

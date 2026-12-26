@@ -143,7 +143,11 @@ struct LiveMatch {
     static let step = 1.0 / 60
     static let center = FieldVector(52.5, 34)
     static let halfGoal = 3.66
-    let human: MatchSide
+    enum Difficulty { case easy, normal }
+    let difficulty: Difficulty
+    let bothTeams: Bool
+    var easy: Bool { difficulty == .easy }
+    private(set) var human: MatchSide
     let knockout: Bool
     let duration: Double
     var rng: LiveRandom
@@ -184,14 +188,17 @@ struct LiveMatch {
     }
     var attacking: Bool {
         if case .ready = phase { return restartSide == human }
-        return players[ball.owner ?? ball.lastTouch].side == human
+        return bothTeams || players[ball.owner ?? ball.lastTouch].side == human
     }
     var inPlay: Bool {
         if case .ready = phase { return true }
         return phase == .playing
     }
 
-    init(human: MatchSide, knockout: Bool, seed: UInt64 = .random(in: 1 ... UInt64.max), duration: Double = 99) {
+    init(human: MatchSide, knockout: Bool, seed: UInt64 = .random(in: 1 ... UInt64.max), duration: Double = 99,
+         difficulty: Difficulty = .normal, bothTeams: Bool = false) {
+        self.difficulty = difficulty
+        self.bothTeams = bothTeams
         self.human = human
         self.knockout = knockout
         self.duration = duration.isFinite ? max(0.5, duration) : 99
@@ -205,6 +212,15 @@ struct LiveMatch {
                               heading: team == .home ? 0 : .pi)
         }
         placeForRestart(.kickoff)
+    }
+
+    // A deflection changes lastTouch, but only a controlled ball changes hands.
+    mutating func followPossession(_ side: MatchSide) {
+        guard bothTeams, human != side else { return }
+        human = side
+        pendingAction = nil
+        input.press = false
+        cpuPresser = closest(to: ball.position, side: cpu)
     }
 
     mutating func signal(_ cue: Event) {
@@ -237,7 +253,10 @@ struct LiveMatch {
             let previous = penalties.animation
             if let goal = penalties.update(dt) { signal(goal ? .goal : .save) }
             else if previous < 0.655, penalties.animation >= 0.655 { signal(.kick) }
-            if penalties.pending == nil, penalties.winner != nil { phase = .final }
+            if penalties.pending == nil {
+                if penalties.winner != nil { phase = .final }
+                else { followPossession(penalties.next) }
+            }
             return
         case .goal(let side):
             if phaseAge >= 1.65 {
@@ -280,7 +299,7 @@ struct LiveMatch {
         updateTactics(dt)
         movePlayers(dt)
         moveBall(dt)
-        let side = players[ball.owner ?? ball.lastTouch].side
+        let side = bothTeams ? human : players[ball.owner ?? ball.lastTouch].side
         cameraLead += (side.attackDirection * 3 - cameraLead) * (1 - exp(-dt * 3.6))
         let subject = ball.position + ball.velocity * 0.12
         cameraTarget += (subject - cameraTarget) * (1 - exp(-dt * 6.5))
@@ -297,6 +316,7 @@ struct LiveMatch {
 
     mutating func endRegulation() {
         phase = knockout && homeGoals == awayGoals ? .penalties : .final
+        if phase == .penalties { followPossession(penalties.next) }
         elapsed = duration
         phaseAge = 0
         clearControls()
@@ -330,7 +350,7 @@ struct LiveMatch {
         guard attacking else { return }
         guard ball.owner == selected else {
             if ball.receiver == selected {
-                pendingAction = (action, power, playTime + 0.28)
+                pendingAction = (action, power, playTime + (easy ? 0.6 : 0.28))
             }
             return
         }

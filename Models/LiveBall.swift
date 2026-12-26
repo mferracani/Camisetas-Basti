@@ -14,15 +14,27 @@ extension LiveMatch {
         return best
     }
 
-    /// The angle wins over distance. A marker on the passing lane never
-    /// redirects the user's pass towards an easier team-mate.
+    /// Normal prioritizes the chosen angle. Easy also looks for open lanes.
     func recipient(_ from: Int, direction: FieldVector, through: Bool) -> Int? {
+        let assisted = easy && players[from].side == human && !through
         var lowest = Double.infinity
         var target: Int?
         let side = players[from].side
         for i in side.offset..<(side.offset + 11) where i != from {
             let delta = players[i].position - ball.position
             let alignment = delta.unit.dot(direction)
+            if assisted {
+                guard !players[i].keeper, delta.length > 2 else { continue }
+                // Prefer a nearby open passing lane, even with a neutral stick.
+                let lane = cpu.fieldSlots.map { slot in
+                    let defender = players[slot].position - ball.position
+                    let t = min(1, max(0, defender.dot(delta) / delta.dot(delta)))
+                    return (defender - delta * t).length
+                }.min() ?? 0
+                let cost = abs(delta.length - 12) + (1 - alignment) * 9 + max(0, 2 - lane) * 9
+                if cost < lowest { target = i; lowest = cost }
+                continue
+            }
             guard alignment > (through ? 0.87 : 0.76), delta.length > 1.2 else { continue }
             let penalty = (1 - alignment) * 54 + abs(delta.length - (through ? 24 : 13)) * 0.32
             if penalty < lowest {
@@ -72,6 +84,22 @@ extension LiveMatch {
     mutating func shoot(_ from: Int, aim: Double, power: Double) {
         let side = players[from].side
         let distance = abs(side.targetX - ball.position.x)
+        if easy && side == human {
+            // Aim across the keeper, with more dispersion on longer attempts.
+            // The flight still has to clear defenders, the keeper and the posts.
+            let keeper = players[cpu.offset].position
+            let farPost = keeper.y > 34 || (keeper.y == 34 && aim < 0) ? -1.0 : 1.0
+            let range = min(1, distance / 52.5)
+            let spread = 0.98 + range * range * 0.62
+            let offset = farPost * (2.56 + (rng.fraction() * 2 - 1) * spread)
+            // Aim inside the field at a corner instead of down the goal line.
+            let target = FieldVector(side.targetX - (distance < 0.1 ? 1.5 * side.attackDirection : 0), 34 + offset)
+            let speed = 29 + 8 * range
+            let travel = (target - ball.position).length / speed
+            let lift = min(8.6, 1.45 + travel * 4.4)
+            kick(from, toward: target, speed: speed, lift: lift, receiver: nil, shot: true)
+            return
+        }
         let turn = (1 - players[from].facing.dot(side.forward)) * 0.5
         let speed = 22.0 + 15.5 * power
         let precision = min(1, max(0, distance - 15) / 32)
@@ -100,7 +128,9 @@ extension LiveMatch {
     }
 
     mutating func takeBall(_ player: Int) {
-        let change = players[ball.lastTouch].side != players[player].side
+        let previous = bothTeams ? human : players[ball.lastTouch].side
+        let change = previous != players[player].side
+        followPossession(players[player].side)
         // A first-time command belongs to the intended receiver only. A
         // different team-mate stepping into the lane must not shoot for them.
         if change || player != ball.receiver { pendingAction = nil }
@@ -136,7 +166,7 @@ extension LiveMatch {
         let delta = ball.position - player.position
         let manual = player.side == human
         players[defender].challenge = manual ? 0.49 : 0.81
-        let reach = manual ? 2.35 : 1.8
+        let reach = easy ? (manual ? 3.5 : 1.05) : (manual ? 2.35 : 1.8)
         let direction = delta.unit
         players[defender].facing = direction
         players[defender].velocity += direction * 2.5
@@ -160,7 +190,13 @@ extension LiveMatch {
         if let owner = ball.owner {
             let p = players[owner]
             let pace = min(1, p.velocity.length / 9)
-            let gap = 0.74 + pace * (0.52 + 0.25 * cos(2 * p.stride))
+            let protectedRun = easy && p.side == human
+            let underPressure = protectedRun && cpu.fieldSlots.contains {
+                (players[$0].position - p.position).length < 3.5
+            }
+            // Shorten the stride on the ball as the defender closes in.
+            let gap = underPressure ? 0.62 + 0.10 * cos(2 * p.stride)
+                : 0.74 + pace * (0.52 + 0.25 * cos(2 * p.stride))
             let target = p.position + p.facing * gap
             let step = (target - ball.position).limited(dt * 17)
             ball.position += step
@@ -170,15 +206,15 @@ extension LiveMatch {
                 crossLine(result)
                 return
             }
-            if !hasKeeperProtection(p) && possessionTime > 0.38 {
+            if !hasKeeperProtection(p) && possessionTime > (protectedRun ? 1.4 : 0.38) {
                 let defender = closest(to: ball.position, side: p.side.opponent)
                 let distance = (players[defender].position - ball.position).length
                 let keeper = p.side.opponent.offset
-                if (players[keeper].position - ball.position).length < 1.45 {
+                if (players[keeper].position - ball.position).length < (protectedRun ? 1.05 : 1.45) {
                     takeBall(keeper)
-                } else if distance < 0.78 && players[defender].challenge <= 0 {
+                } else if distance < (protectedRun ? 0.48 : easy ? 1.45 : 0.78) && players[defender].challenge <= 0 {
                     takeBall(defender)
-                } else if p.side == human, distance < 1.78, possessionTime > 0.63 {
+                } else if p.side == human, distance < (protectedRun ? 1.04 - 0.36 * pace : 1.78), possessionTime > 0.63 {
                     attemptTackle(defender)
                 }
             }
@@ -242,12 +278,14 @@ extension LiveMatch {
             let t = min(1, max(0, delta.dot(travel) / lengthSquared))
             if let nearest, t >= nearest.t { continue }
             let reach: Double
-            if goalkeeper {
+            if easy && p.side == cpu && ball.shot {
+                reach = goalkeeper ? 0.86 : 0.53
+            } else if goalkeeper {
                 reach = ball.shot ? (ball.flight > 0.32 ? 1.46 : 0.94) : 1.5
             } else if ball.shot {
                 reach = 0.80
             } else if p.slot == ball.receiver {
-                reach = 1.75
+                reach = easy && p.side == human ? 2.35 : 1.75
             } else {
                 reach = p.slot == selected ? 1.32 : 1.03
             }

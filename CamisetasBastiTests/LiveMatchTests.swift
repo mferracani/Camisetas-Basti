@@ -607,3 +607,190 @@ extension LiveMatchTests {
         }
     }
 }
+
+extension LiveMatchTests {
+    private func easy(_ side: MatchSide = .home, both: Bool = true, seed: UInt64 = 1) -> LiveMatch {
+        LiveMatch(human: side, knockout: false, seed: seed, difficulty: .easy, bothTeams: both)
+    }
+
+    @MainActor
+    func testEasyTapScoresBothWaysAndRestartsForTheOtherTeam() {
+        let session = LiveSession(game: easy())
+        for side in [MatchSide.home, .away] {
+            XCTAssertEqual(session.game.human, side)
+            session.moveStick(side.forward)
+            for _ in 0..<204 { session.advance(LiveMatch.step) }
+            session.down(.shoot)
+            XCTAssertTrue(session.game.ball.shot)
+            XCTAssertNil(session.charge)
+            session.release(.shoot)
+            for _ in 0..<100 where session.game.phase == .playing { session.advance(LiveMatch.step) }
+            XCTAssertEqual(session.game.phase, .goal(side))
+            XCTAssertTrue(session.held.isEmpty)
+            XCTAssertEqual(session.game.input.stick, .zero)
+            session.pause()
+            let age = session.game.phaseAge
+            session.advance(0.1)
+            XCTAssertEqual(session.game.phaseAge, age)
+            session.resume()
+            for _ in 0..<120 { session.advance(LiveMatch.step) }
+            XCTAssertEqual(session.game.phase, .ready(.kickoff))
+            XCTAssertEqual(session.game.human, side.opponent)
+            XCTAssertEqual(session.game.ball.owner, session.game.selected)
+            XCTAssertEqual(session.game.selected, side.opponent.offset + 9)
+        }
+        XCTAssertEqual(session.game.goals.map(\.side), [.home, .away])
+        XCTAssertLessThan(session.game.elapsed, 60)
+        XCTAssertNil(session.game.winner)
+    }
+
+    func testEasyFixedTeamFirstAttemptIsForgivingButCanMiss() {
+        for side in [MatchSide.home, .away] {
+            var scored = 0
+            for seed in 1...24 {
+                var game = easy(side, both: false, seed: UInt64(seed))
+                game.input.stick = side.forward
+                advance(&game, frames: 135)
+                game.input.stick = .zero
+                game.perform(.shoot)
+                advance(&game, frames: 120)
+                if game.goals.first?.side == side { scored += 1 }
+                XCTAssertEqual(game.human, side)
+                XCTAssertLessThan(game.elapsed, 60)
+            }
+            XCTAssertGreaterThanOrEqual(scored, 16)
+            XCTAssertLessThan(scored, 24)
+        }
+    }
+
+    func testEasyKeepsBallCloseDuringDiagonalRunsOnEitherTeam() {
+        for side in [MatchSide.home, .away] {
+            for tilt in [-0.35, -0.20, 0.35, 0.40] {
+                var game = easy(side)
+                game.input.stick = FieldVector(side.attackDirection, tilt).unit
+                advance(&game, frames: 204)
+                game.input.stick = .zero
+                advance(&game, frames: 20)
+                XCTAssertEqual(game.human, side)
+                XCTAssertEqual(game.ball.owner, side.offset + 9)
+                game.perform(.shoot)
+                advance(&game, frames: 90)
+                XCTAssertEqual(game.phase, .goal(side))
+            }
+        }
+    }
+
+    func testEasyKeeperDoesNotCarryHeldStickIntoOwnGoalAfterSave() {
+        for side in [MatchSide.home, .away] {
+            var game = easy(side)
+            game.input.stick = side.forward
+            game.perform(.shoot)
+            advance(&game, frames: 260)
+            XCTAssertEqual(game.human, side.opponent)
+            XCTAssertEqual(game.ball.owner, side.opponent.offset)
+            XCTAssertEqual(game.input.stick, side.forward)
+            XCTAssertTrue(game.goals.isEmpty)
+            game.input.stick = .zero
+            game.perform(.pass)
+            XCTAssertNotNil(game.ball.receiver)
+        }
+    }
+
+    func testDeflectionKeepsControlUntilOpponentTrapsThenHomeRecovers() {
+        var game = easy()
+        game.beginPlay()
+        game.input.stick = .init(0.7, -0.3)
+        game.players[13].position = .init(60.8, 34.25)
+        game.ball = LiveBall(position: .init(60, 34), velocity: .init(32, 0), lastTouch: 9, shot: true)
+        game.moveBall(LiveMatch.step)
+        XCTAssertEqual(game.event, .block)
+        XCTAssertEqual(game.ball.lastTouch, 13)
+        for _ in 0..<6 {
+            XCTAssertNil(game.ball.owner)
+            XCTAssertEqual(game.human, .home)
+            XCTAssertTrue(game.attacking)
+            XCTAssertEqual(game.selected, 9)
+            game.moveBall(LiveMatch.step)
+        }
+        game.takeBall(13)
+        XCTAssertEqual(game.human, .away)
+        XCTAssertEqual(game.selected, 13)
+        XCTAssertEqual(game.input.stick, .init(0.7, -0.3))
+        game.perform(.pass)
+        game.perform(.shoot)
+        XCTAssertNotNil(game.pendingAction)
+        game.takeBall(7)
+        XCTAssertEqual(game.human, .home)
+        XCTAssertEqual(game.selected, 7)
+        XCTAssertNil(game.pendingAction)
+        advance(&game, frames: 20)
+        XCTAssertFalse(game.ball.shot)
+        XCTAssertEqual(game.human, .home)
+    }
+
+    func testBothTeamsReceiveAllRestartsWithoutCarryingOldGestures() {
+        let cases: [(FieldVector, FieldVector, LiveRestart)] = [
+            (.init(28, 0.03), .init(1, -15), .touchline),
+            (.init(104.97, 50), .init(18, 0), .corner),
+            (.init(0.03, 45), .init(-18, 0), .goalKick)
+        ]
+        for (point, vector, kind) in cases {
+            var game = easy(.away)
+            game.beginPlay()
+            game.input.stick = .init(-1, 0)
+            game.ball = LiveBall(position: point, velocity: vector, lastTouch: 19)
+            game.moveBall(LiveMatch.step)
+            XCTAssertEqual(game.phase, .out(kind))
+            XCTAssertEqual(game.human, .away)
+            advance(&game, frames: 56)
+            XCTAssertEqual(game.phase, .ready(kind))
+            XCTAssertEqual(game.human, .home)
+            XCTAssertEqual(game.selected, game.ball.owner)
+            XCTAssertEqual(game.input.stick, .zero)
+            game.perform(.pass)
+            XCTAssertEqual(game.phase, .playing)
+            XCTAssertNotNil(game.ball.receiver)
+            XCTAssertTrue(game.attacking)
+        }
+    }
+
+    func testBothTeamsShootPenaltiesAndFixedTeamStillDefends() {
+        for both in [true, false] {
+            var game = LiveMatch(human: .away, knockout: true, seed: 10, difficulty: .easy, bothTeams: both)
+            game.endRegulation()
+            for side in [MatchSide.home, .away, .home] {
+                XCTAssertEqual(game.penalties.next, side)
+                XCTAssertEqual(game.human, both ? side : .away)
+                game.penalty(.right)
+                if both || side == .away { XCTAssertEqual(game.penalties.pending?.aim, .right) }
+                else { XCTAssertEqual(game.penalties.pending?.keeper, .right) }
+                advance(&game, frames: 150)
+            }
+        }
+    }
+
+    @MainActor
+    func testNormalStickSprintAndChargeCancelOnTurnover() {
+        var game = LiveMatch(human: .home, knockout: false, seed: 1, bothTeams: true)
+        game.beginPlay()
+        game.ball = LiveBall(position: .init(99, 34), velocity: .init(32, 0), lastTouch: 9, shot: true)
+        game.players[11].position = .init(100, 34)
+        let session = LiveSession(game: game)
+        session.moveStick(.init(1, 0))
+        XCTAssertTrue(session.game.input.sprint)
+        session.down(.shoot)
+        XCTAssertNotNil(session.charge)
+        session.advance(LiveMatch.step)
+        session.release(.shoot)
+        XCTAssertEqual(session.game.human, .away)
+        XCTAssertEqual(session.game.ball.owner, 11)
+        XCTAssertNil(session.charge)
+        XCTAssertFalse(session.game.ball.shot)
+        session.moveStick(.init(0.5, 0))
+        XCTAssertFalse(session.game.input.sprint)
+        session.pause()
+        session.resume()
+        XCTAssertEqual(session.game.input.stick, .zero)
+        XCTAssertTrue(session.held.isEmpty)
+    }
+}

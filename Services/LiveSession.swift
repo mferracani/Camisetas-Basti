@@ -18,6 +18,7 @@ final class LiveSession: ObservableObject {
     private struct HUD: Equatable {
         let phase: LivePhase
         let attacking: Bool
+        let side: MatchSide
         let minute, kicks, eventID: Int
         let animating, notice: Bool
     }
@@ -133,7 +134,7 @@ final class LiveSession: ObservableObject {
                 }
             }
         }
-        let next = HUD(phase: game.phase, attacking: game.attacking, minute: game.minute,
+        let next = HUD(phase: game.phase, attacking: game.attacking, side: game.human, minute: game.minute,
                        kicks: game.penalties.kicks.count, eventID: lastEvent,
                        animating: game.penalties.pending != nil, notice: showNotice)
         if stamp != next {
@@ -145,6 +146,15 @@ final class LiveSession: ObservableObject {
             clock.stop()
             audio.setPlaying(false)
         }
+    }
+
+    func moveStick(_ stick: FieldVector) {
+        guard canPlay else { return }
+        if !game.easy {
+            if stick.length >= 0.94 { down(.sprint) }
+            else { release(.sprint) }
+        }
+        steer(stick)
     }
 
     func steer(_ stick: FieldVector) {
@@ -166,6 +176,7 @@ final class LiveSession: ObservableObject {
         case .pass: game.perform(game.attacking ? .pass : .change)
         case .through where !game.attacking: game.input.press = true
         case .shoot where !game.attacking: game.perform(.tackle)
+        case .shoot where game.easy: game.perform(.shoot)
         case .shoot, .through:
             if charge == nil {
                 charge = key
