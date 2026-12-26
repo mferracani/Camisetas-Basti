@@ -2,7 +2,7 @@
 
 ## Primer gol
 
-Mati quiere que Basti pueda jugar sin leer y marcar durante el primer minuto. Estos flujos reemplazan los controles de V3 para los partidos jugados. Los demás recorridos siguen igual.
+Mati quiere que Basti pueda jugar sin leer y marcar durante el primer minuto. Aprobado por Mati después de ver el esquema. Estos flujos reemplazan los controles de V3 para los partidos jugados. Los demás recorridos siguen igual.
 
 ### Plan de jerarquía
 
@@ -35,7 +35,7 @@ PARTIDO RÁPIDO → previa → JUGAR. FÁCIL y una camiseta ya elegidos. La elec
 
 ![Esquema de controles de Fácil con Francia atacando a la izquierda](primer-gol.svg)
 
-El esquema aísla la posición de los controles. En el juego se conservan los futbolistas animados y la perspectiva de V3. [Revisión del esquema](primer-gol-revision.md).
+El esquema aísla la posición de los controles. En el juego se conservan los futbolistas animados y la perspectiva de V3. [Revisión en simulador](primer-gol-revision.md).
 
 ~~~
 ┌──────────────────────────────────────────────────────────────────────────────┐

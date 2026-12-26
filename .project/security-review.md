@@ -1,5 +1,11 @@
 # Security Review — Camisetas Basti
 
+## Primer gol · revisión de Fácil
+
+- Se revisó el uso del contrato local de Libre y el cambio en el motor, gestos, previa, marcador y vistas. Las opciones y la posesión son efímeras. No se persisten toques, semilla ni datos de uso. Se conserva la ruta anterior para resultados confirmados. Sin cambios de dependencias, permisos, publicidad, enlaces externos, analítica ni conexión.
+- Se verificaron `Resources/Info.plist`, el proyecto y el plist de Release con `plutil -lint`. El binario para iOS genérico es arm64. La inspección con `strings` no encontró `LIBRE_QA_SEED`, `LIBRE_QA_DURATION`, `--match-reduce-motion`, `--match-preview`, `--motion-diagnostics`, `MATCH-RENDER` ni `MATCH-CLOCK`. Sin videos de prueba en el paquete.
+- Las capturas y el video son de simulador con equipos de catálogo y se conservan localmente fuera de Git. Sin hallazgos bloqueantes. La compilación fue local sin firma. Este control no habilita el merge ni el envío a Apple.
+
 ## Libre · 25 de diciembre de 2026
 
 **Revisión del contrato y del código en la rama local.** El juego usa exclusivamente los equipos del catálogo. Las posiciones, el historial de tiros, la orden pendiente y la semilla del rival quedan en memoria. La pausa y la salida limpian las órdenes. El amistoso no escribe resultados. La liga sigue usando su clave local por país y se mantiene la clave anterior de la colección.

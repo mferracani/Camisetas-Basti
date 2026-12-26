@@ -38,3 +38,24 @@ Desde la raíz de esta copia local, ejecutar `sh build/PrimerGol/base21/repetir.
 ## Comparación táctil de referencia
 
 Se compiló en Debug el código de `fc96837` sin modificaciones del juego. En Xcode 26.4.1 con iPad de 10.ª generación simulado e iOS 26.4.1 pasaron las 28 pruebas de `LiveMatchTests` y `LibreUITests/testQuickMatchMoveShootPauseAndLeave`. El recorrido verificó la presencia y el tamaño de los cuatro botones de la interfaz anterior y la presencia del radar, movió la palanca, mantuvo tiro durante 440 ms, pausó, cambió el sonido, reanudó y salió. No mide facilidad de gol con un toque. Informe local en `build/PrimerGol/base21/xcode.json` y siete capturas de bienvenida a pausa en la misma carpeta.
+
+## Repetición con Fácil
+
+En el mismo entorno, `sh build/PrimerGol/facil/repetir.sh` compila los tres archivos Swift del motor de esta rama. Usa las mismas entradas, con la orden de tiro al tocar, sin carga. El ensayo por lado mantiene la selección fija durante el partido. Las medianas corresponden al tiempo efectivo del partido. Se contabilizan los remates hasta el primer gol o hasta 60 segundos.
+
+| Desde | Equipo | Partidos con gol antes de 60 s | Remates | Mediana del primer gol |
+|---|---|---:|---:|---:|
+| 35 m | Local | 100/100 | 122 | 3,15 s |
+| 35 m | Visitante | 100/100 | 123 | 3,15 s |
+| 25 m | Local | 100/100 | 109 | 4,05 s |
+| 25 m | Visitante | 100/100 | 108 | 4,05 s |
+| 16 m | Local | 100/100 | 104 | 4,83 s |
+| 16 m | Visitante | 100/100 | 104 | 4,83 s |
+
+Los 600 partidos necesitaron 670 remates. Entre los intentos fallidos se registraron 22 atajadas y 5 bloqueos. La misma comparación con Normal y la potencia corta original produjo una tabla idéntica a la de la build 21, incluidos los 4 de 600 partidos con gol. No es una estimación de la capacidad de un niño.
+
+Pruebas adicionales fuera de esos 600 partidos:
+
+- Tocando tiro desde el centro o más cerca, 94 de 100 partidos por lado tuvieron gol antes del minuto. Rematar desde lejos sigue siendo más difícil.
+- En AMBOS se probaron cuatro series de 100 semillas, alternando el equipo inicial y la inclinación de la palanca. Se avanzó 3,4 s con vector normalizado (±1, ±0,35), se soltó por un tercio de segundo y se tocó tiro una vez. La primera versión perdía la pelota en ambas series con inclinación positiva al cruzar la línea del central. Al acortar el toque del conductor cerca del defensor, cada serie dio 94 goles en el primer remate. Total de 376/400.
+- Otras 100 partidas automáticas con cambios de rumbo, pases y tiros, 50 por dificultad en AMBOS, terminaron con tanteador consistente. En cada paso durante el juego se comprobó que el dueño efectivo fuera el seleccionado y que el equipo no cambiara durante una pelota sin dueño. Los 780 cambios durante el juego en Fácil y los 2435 en Normal excluyen los saques.

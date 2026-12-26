@@ -1,5 +1,17 @@
 # QA Checklist — Camisetas Basti
 
+## Primer gol · Fácil y Ambos
+
+[Plan y flujo](ux-spec.md#primer-gol) · [Checklist visual](primer-gol-revision.md) · [Comparación reproducible](primer-gol-base.md#repetición-con-fácil) · [Seguridad](security-review.md)
+
+- Referencia de GitHub `fc96837` y rama local `codex/feat-primer-gol`. Motor `8a1a947` y controles `6b89037`. Xcode 26.4.1, Swift 6, simuladores iOS 26.4.1 en horizontal, datos de catálogo.
+- Casos unitarios nuevos en `LiveMatchTests`. Verifican un toque sin carga, ambos sentidos, saque tras cada gol, rebote, recuperación efectiva A→B→A, limpieza de órdenes al pausar, corte de una carga de Normal, palanca sostenida después de una atajada, carreras diagonales, cambios en las tres reposiciones y turnos de penales.
+- Recorridos de interfaz. En `testEasyScoresForBothTeamsWithSingleTaps` se seleccionan las dos camisetas, se arrastra la palanca durante 3,4 s hacia cada arco y se toca tiro una sola vez en cada ataque. Se comprueban el 1–0 de Argentina, el saque de Francia, su empate y el saque de Argentina. El reloj es el real de 99 s. La semilla 1 fija la variación del disparo en Debug. No se cargan posiciones, resultado ni goles en la app.
+- `testBothTeamsFollowRealSavesAndKeepTheBallAcrossPause` toca tiro desde el centro. El mando sigue en Argentina en vuelo. Francia retiene, se hace una pausa y al reanudar se remata hacia el otro arco. Argentina recupera. `testEasyDiagonalWithFixedVisitorAndReducedMotion` sale de Ambos, elige Francia, corre en diagonal y anota de un toque. Al sacar Argentina conserva el mando francés en defensa. La cámara reducida se activa mediante argumento de pruebas en Debug.
+- Las regresiones incluyen partido completo y revancha en Normal, suspensión, selector de clubes, penales de copa, empate en liga, Mundial con 104 cruces, simulación, banco de suplentes, álbum, pintura y navegación. Pasaron sin omisiones los lotes `partidos` (34 unitarias y 8 de UI) y `regression` (133 unitarias y 13 de UI). Durante la revisión se corrigieron la interferencia del pique con la carga de Normal y los robos repetidos en el avance diagonal. Se repitieron los casos afectados.
+- Resultado acumulado sin duplicar casos, 135 unitarias y 22 recorridos de interfaz aprobados. En el código final los lotes `final10` (iPad de 10.ª generación, 36 unitarias de partido y 4 recorridos) y `final13` (iPad Pro de 13 pulgadas M4, 135 unitarias y 2 recorridos) pasaron sin omisiones. Se repitieron los dos goles y la diagonal del visitante en ambos tamaños. Cada lote tiene su informe de Xcode en `build/PrimerGol/<lote>/xcode.json`. El video de `final10` está en `build/PrimerGol/Facil-Argentina-Francia.mp4`. Los adjuntos de XCTest y los scripts comparativos son locales y quedan fuera del repositorio.
+- Release para dispositivo arm64 sin firma compilada. La prueba con un niño y la respuesta del panel físico siguen pendientes. La app todavía no se envió a TestFlight. No se modificó main.
+
 ## Partidos jugables V3 · Libre · 25 de diciembre de 2026
 
 Rama `codex/feat-partidos-jugables` desde `882b99a`. Xcode 26.4.1, Swift 6 y simuladores en horizontal. Para repetir, ver [Verificación local](../README.md#verificación-local). Usar un simulador de prueba. La prueba de camiseta completa la de Boca y la liga modifica el guardado del simulador.

@@ -1,15 +1,19 @@
 # Project State
 
 ## Fase actual
-Primer gol · revisión de flujos y controles tras la prueba familiar de la 1.0.0 (21). La versión distribuida sigue siendo Libre.
+Primer gol · Gate 3 completo en la rama local. La versión distribuida sigue siendo Libre 1.0.0 (21).
 
 ## Primer gol · después de la build 21
 
 - Mati informó que Basti, de cinco años, jugó sin poder marcar. Pidió asistencia para que pueda anotar con un toque, dos acciones comprensibles sin leer y control opcional de ambos equipos según la posesión. La build 21 se había aprobado solo con Libre y cuatro acciones.
 - La rama `codex/feat-primer-gol` parte de `origin/main` en `fc96837`. Gate 1 de [PRD 4.11](../PRD.md#411-primer-gol--revisión-de-la-build-21) cubierto por la aclaración de Mati transmitida después del diagnóstico en el hilo de origen. Pidió continuar con asistencia en Fácil, control de ambos equipos y conservar Normal sin ayudas. Sin autorización para integrar ni distribuir este incremento.
-- Gate 2 en revisión con [flujos y controles](ux-spec.md#primer-gol). Tras aprobación de Mati sigue el contrato de datos locales, luego SwiftUI, seguridad y QA.
+- Gate 2 ✅ para [flujos y controles](ux-spec.md#primer-gol). Mati respondió «Sí, apruebo los controles. Implementá el modo Fácil y probalo en el simulador para asegurarte de que Basti pueda hacer goles con los dos equipos».
+- Datos locales y revisión de diseño. Se reutiliza el [contrato de Libre](backend-spec.md) con el mismo ciclo de vida, entradas y resultado. Dificultad y control de ambos son elecciones efímeras de la previa ya descritas en UX. La posesión corresponde al dueño efectivo, sin persistir ni transmitir jugadas. Sin cambios en permisos, progreso ni esquema local. Handoff a SwiftUI, después seguridad y QA.
 - [Diagnóstico de la build 21](primer-gol-base.md). Al avanzar derecho y rematar con potencia de toque corto, el equipo controlado marcó durante el primer minuto en 4 de 600 escenarios sintéticos. Desde 16 m, ningún gol en 200 partidos. Se verificó dos veces sobre la base sin cambios de código.
-- Referencia de la build 21 comprobada en iPad 10 simulado con 28 pruebas unitarias y un recorrido de interfaz. Se revisó el [esquema estático de Fácil](primer-gol-revision.md). Las verificaciones de los controles nuevos requieren el Gate 2 y su implementación.
+- Referencia de la build 21 comprobada en iPad 10 simulado con 28 pruebas unitarias y un recorrido de interfaz. Se revisaron el esquema inicial y la [interfaz en simulador](primer-gol-revision.md).
+- Gate 3 ✅. Motor `8a1a947` y controles `6b89037`. FÁCIL predeterminado, AMBOS opcional, NORMAL disponible. Tiro al apoyar, avance protegido frente al defensor, apoyo para recibir, dos acciones en Fácil, pique al borde de la palanca en Normal. Se preservan la orientación de cámara, los jugadores y la simulación. Ver [guía](../README.md#jugar-en-fácil) y [seguridad](security-review.md).
+- [QA](qa-checklist.md) completada en simuladores iPad 10.ª generación y Pro de 13 pulgadas. Pasaron 135 pruebas unitarias y 22 de interfaz en lotes. Argentina 1–1 Francia en un mismo partido con dos toques de tiro. El ensayo de 600 partidos con equipo fijo dio 600 con gol dentro del minuto, en 670 tiros. En diagonal con AMBOS, 376 de 400 con gol de primer remate. Normal reprodujo la referencia.
+- Handoff a Mati. Evaluar alcance de los botones, identificación de los iconos y disfrute con Basti en el iPad físico tras autorizar la distribución. La rama está lista para revisión. Sin merge, envío a GitHub ni TestFlight en este incremento.
 
 ## Partidos jugables · 25 de diciembre de 2026
 
