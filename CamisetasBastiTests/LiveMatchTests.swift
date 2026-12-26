@@ -1,0 +1,609 @@
+import XCTest
+@testable import Camisetas_Basti
+
+final class LiveMatchTests: XCTestCase {
+    private func match(_ side: MatchSide = .home, knockout: Bool = false) -> LiveMatch {
+        LiveMatch(human: side, knockout: knockout, seed: 2701)
+    }
+
+    private func advance(_ game: inout LiveMatch, frames: Int) {
+        for _ in 0..<frames { game.advance(LiveMatch.step) }
+    }
+
+    private func flight(from: FieldVector, velocity: FieldVector, last: Int, height: Double = 0) -> LiveMatch {
+        var game = match()
+        game.beginPlay()
+        for i in game.players.indices { game.players[i].position = .init(52, 57) }
+        game.ball = LiveBall(position: from, velocity: velocity, height: height, lastTouch: last, shot: true)
+        return game
+    }
+
+    func testKickoffWaitsForThePlayerOnEitherSide() {
+        for side in [MatchSide.home, .away] {
+            var game = match(side)
+            advance(&game, frames: 360)
+            XCTAssertEqual(game.elapsed, 0)
+            XCTAssertEqual(game.ball.position, LiveMatch.center)
+            XCTAssertEqual(game.ball.owner, side.offset + 9)
+            XCTAssertEqual(game.duration, 99)
+            XCTAssertEqual(game.phase, .ready(.kickoff))
+            XCTAssertEqual(game.players.count, 22)
+            XCTAssertNil(game.winner)
+            XCTAssertTrue(game.goals.isEmpty)
+        }
+    }
+
+    func testNeutralKickoffFindsPartnerButStickOverridesItOnBothSides() {
+        for side in [MatchSide.home, .away] {
+            var short = match(side)
+            var directed = short
+            short.perform(.pass)
+            XCTAssertEqual(short.selected, side.offset + 6)
+            XCTAssertEqual(short.ball.receiver, short.selected)
+            XCTAssertLessThan(short.ball.velocity.y, 0)
+            advance(&short, frames: 35)
+            XCTAssertEqual(short.ball.owner, side.offset + 6)
+            directed.input.stick = FieldVector(0, 1)
+            directed.perform(.pass)
+            XCTAssertGreaterThan(directed.ball.velocity.y, 0)
+            XCTAssertNotEqual(directed.ball.receiver, side.offset + 6)
+        }
+    }
+
+    func testOnlyIntendedReceiverCanPlayTheQueuedFirstTimeShot() {
+        var intended = match()
+        intended.perform(.pass)
+        intended.perform(.shoot, power: 0.5)
+        XCTAssertNotNil(intended.pendingAction)
+        var other = intended
+        other.takeBall(7)
+        XCTAssertNil(other.pendingAction)
+        advance(&other, frames: 1)
+        XCTAssertFalse(other.ball.shot)
+        intended.takeBall(intended.selected)
+        advance(&intended, frames: 1)
+        XCTAssertTrue(intended.ball.shot)
+        XCTAssertNil(intended.pendingAction)
+    }
+
+    func testSameKickoffCanBacktrackCutOrShoot() {
+        let initial = match()
+        var reverse = initial, diagonal = initial, shot = initial
+        reverse.input.stick = FieldVector(-1,0)
+        diagonal.input.stick = FieldVector(0.6,0.8)
+        shot.perform(.shoot, power: 0.6)
+        for _ in 0..<23 {
+            reverse.advance(LiveMatch.step)
+            diagonal.advance(LiveMatch.step)
+            shot.advance(LiveMatch.step)
+        }
+        XCTAssertLessThan(reverse.ball.position.x, 50.2)
+        XCTAssertGreaterThan(diagonal.ball.position.y, 35)
+        XCTAssertGreaterThan(diagonal.ball.position.x, 53)
+        XCTAssertGreaterThan(shot.ball.position.x, diagonal.ball.position.x + 4)
+        XCTAssertEqual(reverse.selected, initial.selected)
+        reverse.input.stick = FieldVector(0,-1)
+        advance(&reverse, frames: 17)
+        XCTAssertLessThan(reverse.ball.position.y, 33)
+        reverse.input.stick = .zero
+        advance(&reverse, frames: 12)
+        XCTAssertEqual(reverse.players[initial.selected].velocity.length, 0, accuracy: 0.0001)
+    }
+
+    func testSprintAnalogSpeedAndFixedTimeStep() {
+        var sprint = match(), run = match(), walk = match(), grouped = match()
+        sprint.input = LiveInput(stick: .init(0,1), sprint: true)
+        run.input.stick = .init(0,1)
+        grouped.input = run.input
+        walk.input.stick = .init(0,0.25)
+        advance(&sprint, frames: 30)
+        advance(&run, frames: 30)
+        advance(&walk, frames: 30)
+        for _ in 0..<5 { grouped.advance(0.1) }
+        XCTAssertGreaterThan(sprint.ball.position.y, run.ball.position.y)
+        XCTAssertGreaterThan(run.ball.position.y, walk.ball.position.y)
+        XCTAssertEqual(run.ball.position, grouped.ball.position)
+        XCTAssertEqual(run.elapsed, 0.5, accuracy: 1e-6)
+        grouped.advance(.nan)
+        grouped.advance(-3)
+        XCTAssertEqual(run.elapsed, grouped.elapsed)
+    }
+
+    func testFootPassFollowsStickIntoMarkedLaneAndCanBeIntercepted() {
+        var game = match()
+        game.players[5].position = .init(36,34)
+        game.players[16].position = .init(44,34)
+        game.input.stick = .init(-1,0)
+        game.perform(.pass)
+        XCTAssertEqual(game.selected, 5)
+        XCTAssertEqual(game.ball.receiver, 5)
+        XCTAssertLessThan(game.ball.velocity.x, 0)
+        XCTAssertNil(game.ball.owner)
+        game.perform(.shoot)
+        XCTAssertNotNil(game.pendingAction)
+        for _ in 0..<40 where game.ball.owner == nil { game.moveBall(LiveMatch.step) }
+        XCTAssertEqual(game.ball.owner, 16)
+        XCTAssertFalse(game.attacking)
+        XCTAssertNil(game.pendingAction)
+        XCTAssertFalse(game.ball.shot)
+    }
+
+    func testShortThroughBallAndCrossDifferAndReceiverCanRun() {
+        var cross = match()
+        cross.players[8].position = FieldVector(66,34)
+        var through = cross, foot = cross
+        through.perform(.through)
+        cross.perform(.through, power: 0.8)
+        foot.perform(.pass)
+        XCTAssertEqual(through.selected, 8)
+        XCTAssertGreaterThan(through.ball.velocity.length, foot.ball.velocity.length)
+        XCTAssertEqual(through.ball.lift, 0)
+        XCTAssertGreaterThan(cross.ball.lift, 3)
+        through.input.stick = FieldVector(0,1)
+        advance(&through, frames: 12)
+        XCTAssertGreaterThan(through.players[8].position.y, 34.4)
+        XCTAssertNotEqual(through.players[9].position, foot.players[9].position)
+    }
+
+    func testPowerAndFarPostDependOnPlayerInput() {
+        var short = match(.away), long = short
+        short.input.stick = FieldVector(-1,-0.6)
+        long.input.stick = FieldVector(-1,0.6)
+        short.perform(.shoot)
+        long.perform(.shoot, power: 1)
+        XCTAssertLessThan(long.ball.velocity.x, short.ball.velocity.x)
+        XCTAssertLessThan(short.ball.velocity.y, long.ball.velocity.y)
+        XCTAssertGreaterThan(long.ball.lift, short.ball.lift)
+        XCTAssertEqual(short.ball.position, long.ball.position)
+        XCTAssertEqual(short.awayGoals, 0)
+        XCTAssertNil(short.winner)
+    }
+
+    func testChangeAndManualSelectionRemainStableWhileDefending() {
+        var game = match()
+        game.beginPlay()
+        game.takeBall(20)
+        game.chooseDefender(2)
+        game.chooseDefender(17)
+        XCTAssertEqual(game.selected, 2)
+        game.input.stick = FieldVector(-1,0)
+        advance(&game, frames: 10)
+        XCTAssertEqual(game.selected, 2)
+        XCTAssertLessThan(game.players[2].velocity.x, 0)
+        game.perform(.change)
+        XCTAssertNotEqual(game.selected, 2)
+        XCTAssertTrue(game.human.fieldSlots.contains(game.selected))
+    }
+
+    func testTackleNeedsProximityRecoveryAndCooldown() {
+        var game = match()
+        game.beginPlay()
+        game.takeBall(20)
+        game.possessionTime = 1
+        game.chooseDefender(4)
+        game.perform(.tackle)
+        XCTAssertEqual(game.ball.owner, 20)
+        XCTAssertGreaterThan(game.players[4].challenge, 0.3)
+        game.players[4].position = game.ball.position + FieldVector(0.8,0)
+        game.perform(.tackle)
+        XCTAssertEqual(game.ball.owner, 20)
+        game.players[4].challenge = 0
+        game.perform(.tackle)
+        XCTAssertEqual(game.ball.owner, 4)
+        XCTAssertTrue(game.attacking)
+        XCTAssertEqual(game.event, .turnover)
+    }
+
+}
+
+extension LiveMatchTests {
+    func testCrossingIsRequiredAndFrameAndHighShotsDoNotScore() {
+        var goal = flight(from: .init(104.55,34), velocity: .init(19,0), last: 9)
+        goal.moveBall(LiveMatch.step)
+        XCTAssertEqual(goal.homeGoals, 0)
+        goal.moveBall(LiveMatch.step)
+        XCTAssertEqual(goal.homeGoals, 1)
+        XCTAssertEqual(goal.goals.count, 1)
+        XCTAssertEqual(goal.phase, .goal(.home))
+        advance(&goal, frames: 102)
+        XCTAssertEqual(goal.phase, .ready(.kickoff))
+        XCTAssertEqual(goal.restartSide, .away)
+
+        var post = flight(from: .init(0.1,37.66), velocity: .init(-25,0), last: 20)
+        post.moveBall(LiveMatch.step)
+        XCTAssertEqual(post.event, .post)
+        XCTAssertGreaterThan(post.ball.velocity.x, 0)
+        XCTAssertEqual(post.awayGoals, 0)
+        var bar = flight(from: .init(0.1,34), velocity: .init(-25,0), last: 20, height: 2.45)
+        bar.moveBall(LiveMatch.step)
+        XCTAssertEqual(bar.event, .post)
+        var high = flight(from: .init(0.1,34), velocity: .init(-25,0), last: 20, height: 3.0)
+        high.moveBall(LiveMatch.step)
+        XCTAssertEqual(high.phase, .out(.goalKick))
+        XCTAssertEqual(high.restartSide, .home)
+        XCTAssertTrue(high.goals.isEmpty)
+    }
+
+    func testAWeakeningGroundShotCanBeTrappedByEitherSide() {
+        for slot in [7, 16] {
+            var game = flight(from: .init(75, 28), velocity: .init(11, 0), last: 0)
+            game.ball.flight = 3.5
+            game.moveBall(LiveMatch.step)
+            XCTAssertFalse(game.ball.shot)
+            XCTAssertNil(game.ball.owner)
+            game.players[slot].position = game.ball.position + FieldVector(0.6, 0)
+            game.moveBall(LiveMatch.step)
+            XCTAssertEqual(game.ball.owner, slot)
+            XCTAssertEqual(game.ball.velocity, .zero)
+        }
+    }
+
+    func testShotsFromEitherGoalKickAreContestedBeforeTheyStall() {
+        for side in [MatchSide.home, .away] {
+            for power in [0.0, 0.45, 1.0] {
+                for y in [-2.0, 0.0, 2.0] {
+                    var game = match(side)
+                    game.restartSpot = FieldVector(side.depth(5.5), 28)
+                    game.placeForRestart(.goalKick)
+                    game.input.stick = FieldVector(side.attackDirection, y).unit
+                    game.perform(.shoot, power: power)
+                    XCTAssertTrue(game.ball.shot)
+                    var slowFrames = 0
+                    for _ in 0..<360 {
+                        guard game.ball.owner == nil, game.phase == .playing else { break }
+                        game.advance(LiveMatch.step)
+                        if game.ball.velocity.length < 3 { slowFrames += 1 }
+                    }
+                    XCTAssertLessThanOrEqual(slowFrames, 30)
+                    XCTAssertTrue(game.ball.owner != nil || game.phase != .playing)
+                }
+            }
+        }
+    }
+
+    func testKeeperClaimsSlowReboundAndProtectsTheGoalLine() {
+        var game = flight(from: .init(97, 39), velocity: .zero, last: 9)
+        game.ball.shot = false
+        game.players[11].position = .init(101, 34)
+        for _ in 0..<90 {
+            if game.ball.owner != nil { break }
+            game.advance(LiveMatch.step)
+        }
+        XCTAssertEqual(game.ball.owner, 11)
+        XCTAssertEqual(game.event, .save)
+
+        var line = flight(from: .init(0.23, 34), velocity: .init(-2, 0), last: 19)
+        line.players[0].position = .init(0.4, 34)
+        line.players[0].velocity = .init(-5.2, 0)
+        line.players[0].facing = .init(-1, 0)
+        line.takeBall(0)
+        advance(&line, frames: 24)
+        XCTAssertEqual(line.phase, .playing)
+        XCTAssertEqual(line.ball.owner, 0)
+        XCTAssertGreaterThan(line.ball.position.x, line.players[0].position.x)
+        XCTAssertEqual(line.awayGoals, 0)
+    }
+
+    func testTeammateCanWinLooseBallWithoutMovingTheSelectedPlayer() {
+        var game = flight(from: .init(22, 23), velocity: .zero, last: 20)
+        game.ball.shot = false
+        let manual = game.selected
+        let origin = FieldVector(45, 36)
+        game.players[manual].position = origin
+        game.players[7].position = .init(17, 23)
+        for _ in 0..<72 {
+            if game.ball.owner != nil { break }
+            XCTAssertEqual(game.selected, manual)
+            game.advance(LiveMatch.step)
+        }
+        XCTAssertEqual(game.players[manual].position, origin)
+        XCTAssertEqual(game.ball.owner, 7)
+        XCTAssertEqual(game.selected, 7)
+    }
+
+    func testLastSecondShotFinishesBeforeFullTime() {
+        var game = flight(from: .init(0.6,34), velocity: .init(-22,0), last: 20)
+        game.elapsed = 98.999
+        game.advance(LiveMatch.step)
+        XCTAssertEqual(game.phase, .playing)
+        game.advance(LiveMatch.step)
+        XCTAssertEqual(game.phase, .goal(.away))
+        advance(&game, frames: 120)
+        XCTAssertEqual(game.phase, .final)
+        XCTAssertEqual(game.awayGoals, 1)
+        XCTAssertEqual(game.goals.first?.minute, 90)
+        XCTAssertEqual(game.winner, .away)
+    }
+
+    func testBlockedShotReboundsOrKeeperCatches() {
+        var game = flight(from: .init(99,34), velocity: .init(32,0), last: 9)
+        game.players[13].position = .init(100,34.25)
+        game.moveBall(LiveMatch.step)
+        XCTAssertEqual(game.event, .block)
+        XCTAssertEqual(game.ball.lastTouch, 13)
+        XCTAssertNil(game.ball.owner)
+        XCTAssertFalse(game.ball.shot)
+        XCTAssertNotEqual(game.ball.velocity, .zero)
+
+        var saved = flight(from: .init(99,34), velocity: .init(32,0), last: 9)
+        saved.players[11].position = .init(100,34)
+        saved.moveBall(LiveMatch.step)
+        XCTAssertEqual(saved.event, .save)
+        XCTAssertEqual(saved.ball.owner, 11)
+        XCTAssertEqual(saved.homeGoals, 0)
+    }
+
+    func testThreeTypesOfRestartsReturnBallToField() {
+        let cases: [(FieldVector, FieldVector, LiveRestart)] = [
+            (.init(28,0.03), .init(1,-15), .touchline),
+            (.init(104.97,50), .init(18,0), .corner),
+            (.init(0.03,45), .init(-18,0), .goalKick)
+        ]
+        for (position, velocity, kind) in cases {
+            var game = flight(from: position, velocity: velocity, last: 19)
+            game.moveBall(LiveMatch.step)
+            XCTAssertEqual(game.phase, .out(kind))
+            XCTAssertEqual(game.restartSide, .home)
+            advance(&game, frames: 55)
+            XCTAssertEqual(game.phase, .ready(kind))
+            XCTAssertEqual(game.elapsed, 0)
+            XCTAssertEqual(game.selected, game.ball.owner)
+            game.perform(kind == .corner ? .through : .pass, power: 0.75)
+            if kind == .touchline { XCTAssertGreaterThan(game.ball.height, 1) }
+            game.moveBall(LiveMatch.step)
+            XCTAssertEqual(game.phase, .playing)
+            XCTAssertEqual(game.ball.position, game.ball.position.onField(margin: 0.001))
+        }
+    }
+
+    func testKnockoutEarlyWinAndSuddenDeathRequireCompletePairs() {
+        var p = LivePenalties()
+        func take(_ success: Bool) {
+            let aim: LivePenalties.Zone = success ? .left : .center
+            p.choose(aim, human: .home, opponent: .center)
+            p.choose(.right, human: .away, opponent: .center)
+            let count = p.kicks.count
+            XCTAssertNil(p.update(1.4))
+            XCTAssertEqual(p.kicks.count, count)
+            XCTAssertEqual(p.update(0.6), success)
+            XCTAssertNil(p.update(0.5))
+            XCTAssertNil(p.pending)
+            XCTAssertEqual(p.kicks.count, count + 1)
+        }
+        for _ in 0..<3 { take(true); take(false) }
+        XCTAssertEqual(p.winner, .home)
+        XCTAssertEqual(p.kicks.count, 6)
+        p = LivePenalties()
+        for _ in 0..<10 { take(true) }
+        XCTAssertNil(p.winner)
+        take(false)
+        XCTAssertNil(p.winner)
+        take(true)
+        XCTAssertEqual(p.winner, .away)
+        XCTAssertEqual(p.home, 5)
+        XCTAssertEqual(p.away, 6)
+    }
+
+    func testFriendlyDrawAndKnockoutHaveDifferentFinalReports() throws {
+        let home = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_argentina"))
+        let away = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_france"))
+        var normal = match()
+        XCTAssertNil(MatchReport(game: normal, home: home, away: away))
+        normal.endRegulation()
+        let friendly = try XCTUnwrap(MatchReport(game: normal, home: home, away: away))
+        XCTAssertNil(friendly.winner)
+        XCTAssertNil(friendly.bracket)
+        var cup = match(.away, knockout: true)
+        cup.endRegulation()
+        XCTAssertEqual(cup.phase, .penalties)
+        XCTAssertNil(MatchReport(game: cup, home: home, away: away))
+        for _ in 0..<30 where cup.phase == .penalties {
+            cup.penalty(.left)
+            advance(&cup, frames: 144)
+        }
+        let report = try XCTUnwrap(MatchReport(game: cup, home: home, away: away))
+        XCTAssertEqual(report.homeGoals, 0)
+        XCTAssertEqual(report.awayGoals, 0)
+        XCTAssertEqual(report.penalties?.home, cup.penalties.home)
+        XCTAssertEqual(report.penalties?.away, cup.penalties.away)
+        XCTAssertEqual(report.winner?.id, cup.winner == .home ? home.id : away.id)
+        XCTAssertEqual(report.bracket?.decidedByPenalties, true)
+        XCTAssertEqual(report.bracket?.winner.id, report.winner?.id)
+    }
+}
+
+extension LiveMatchTests {
+    @MainActor
+    func testThumbsAreIndependentAndReleaseUsesDirectionAtRelease() {
+        let session = LiveSession(game: match())
+        session.down(.sprint)
+        session.down(.shoot)
+        session.steer(.init(0.4,-0.92))
+        for _ in 0..<29 { session.advance(LiveMatch.step) }
+        XCTAssertTrue(session.game.input.sprint)
+        XCTAssertTrue(session.game.attacking)
+        XCTAssertGreaterThan(session.power, 0.50)
+        XCTAssertFalse(session.game.ball.shot)
+        session.steer(.init(0.5,0.85))
+        session.release(.shoot)
+        XCTAssertTrue(session.game.ball.shot)
+        XCTAssertGreaterThan(session.game.ball.velocity.y, 0)
+        XCTAssertGreaterThan(session.game.ball.velocity.length, 28)
+        XCTAssertTrue(session.game.input.sprint)
+        XCTAssertGreaterThan(session.game.input.stick.y, 0)
+        session.release(.sprint)
+        session.steer(.zero)
+        XCTAssertFalse(session.game.input.sprint)
+        XCTAssertEqual(session.game.input.stick, .zero)
+    }
+
+    @MainActor
+    func testPauseFreezesClockCancelsChargeAndResetsBothThumbs() {
+        let session = LiveSession(game: match())
+        session.steer(.init(0,1))
+        session.down(.shoot)
+        session.down(.sprint)
+        session.advance(0.1)
+        let before = session.game
+        session.pause()
+        session.release(.shoot)
+        session.down(.pass)
+        session.steer(.init(-1,0))
+        for _ in 0..<60 { session.advance(0.1) }
+        session.resume()
+        XCTAssertEqual(session.game.elapsed, before.elapsed)
+        XCTAssertEqual(session.game.ball.position, before.ball.position)
+        XCTAssertFalse(session.game.ball.shot)
+        XCTAssertFalse(session.game.input.sprint)
+        XCTAssertEqual(session.game.input.stick, .zero)
+        XCTAssertNil(session.charge)
+        session.down(.through)
+        session.advance(0.10)
+        session.release(.through, cancelled: true)
+        XCTAssertEqual(session.game.ball.owner, before.ball.owner)
+    }
+
+    @MainActor
+    func testHeldPressureCannotBecomeAPassAfterRecovery() {
+        var game = match()
+        game.beginPlay()
+        game.takeBall(20)
+        game.players[20].position = game.ball.position
+        game.players[9].position = game.ball.position + FieldVector(-0.4,0)
+        game.possessionTime = 0.8
+        game.thinkIn = 1
+        let session = LiveSession(game: game)
+        session.down(.through)
+        XCTAssertTrue(session.game.input.press)
+        session.down(.shoot)
+        XCTAssertEqual(session.game.ball.owner, 9)
+        session.release(.through)
+        session.release(.shoot)
+        XCTAssertFalse(session.game.input.press)
+        XCTAssertTrue(session.game.attacking)
+        XCTAssertFalse(session.game.ball.shot)
+        XCTAssertNil(session.game.pendingAction)
+        XCTAssertEqual(session.game.ball.owner, 9)
+    }
+
+    @MainActor
+    func testDribbleAndShotFromKickoffCanProduceASaveOrAGoalOnBothSides() {
+        @MainActor func play(_ side: MatchSide, releaseFrame: Int) -> LiveMatch {
+            let session = LiveSession(game: match(side))
+            session.down(.sprint)
+            // Cut diagonally around the presser, run along the pitch and
+            // turn in. The right thumb leaves sprint to charge the shot.
+            for frame in 0..<releaseFrame {
+                if frame == 211 {
+                    session.release(.sprint)
+                    session.down(.shoot)
+                }
+                let point = session.game.ball.position
+                let inward = (FieldVector(side.targetX, 34) - point).unit
+                let run = frame < 90 ? FieldVector(side.attackDirection, 1).unit : side.forward
+                session.steer(side.depth(point.x) < 75 ? run : inward)
+                session.advance(LiveMatch.step)
+            }
+            XCTAssertEqual(session.game.ball.owner, side.offset + 9)
+            XCTAssertEqual(session.game.homeGoals + session.game.awayGoals, 0)
+            session.steer(FieldVector(side.attackDirection * sqrt(1 - 0.85 * 0.85), -0.85))
+            session.release(.shoot)
+            session.steer(.zero)
+            XCTAssertTrue(session.game.ball.shot)
+            for _ in 0..<78 { session.advance(LiveMatch.step) }
+            return session.game
+        }
+
+        for side in [MatchSide.home, .away] {
+            let early = play(side, releaseFrame: 240)
+            XCTAssertEqual(early.event, .save)
+            XCTAssertEqual(early.ball.owner, side.opponent.offset)
+            XCTAssertTrue(early.goals.isEmpty)
+            let late = play(side, releaseFrame: 258)
+            XCTAssertEqual(late.phase, .goal(side))
+            XCTAssertEqual(late.goals.count, 1)
+            XCTAssertEqual(late.goals.first?.side, side)
+            XCTAssertEqual(late.winner, side)
+        }
+    }
+
+    @MainActor
+    func testCancelledChargeDoesNotKickOrCarryAcrossRestarts() {
+        let session = LiveSession(game: match())
+        session.down(.shoot)
+        session.advance(0.14)
+        XCTAssertGreaterThan(session.power, 0)
+        session.release(.shoot, cancelled: true)
+        XCTAssertEqual(session.power, 0)
+        XCTAssertTrue(session.held.isEmpty)
+        XCTAssertEqual(session.game.phase, .ready(.kickoff))
+        XCTAssertEqual(session.game.ball.owner, 9)
+        session.down(.pass)
+        session.release(.pass)
+        XCTAssertEqual(session.game.ball.receiver, 6)
+        XCTAssertFalse(session.game.ball.shot)
+    }
+
+    func testOffscreenDefenderHasAnIndicatorClearOfBothThumbs() throws {
+        var game = match()
+        game.beginPlay()
+        game.cameraTarget = FieldVector(103, 1)
+        for reduced in [false, true] {
+            for size in [CGSize(width: 1180, height: 820), CGSize(width: 1376, height: 1032)] {
+                let camera = LiveCamera(size: size, game: game, reduced: reduced)
+                XCTAssertNil(camera.edgeMarker(for: game.cameraTarget))
+                let point = try XCTUnwrap(camera.edgeMarker(for: FieldVector(2, 67)))
+                XCTAssertGreaterThan(point.x, 32)
+                XCTAssertLessThan(point.x, 60)
+                XCTAssertLessThan(point.y, size.height - 335)
+                XCTAssertGreaterThan(point.y, 85)
+            }
+        }
+    }
+
+    func testRadarAndProjectionShareWorldPositionsOnBothIPads() {
+        var game = match()
+        game.beginPlay()
+        game.takeBall(20)
+        for size in [CGSize(width: 1180, height: 820), CGSize(width: 1376, height: 1032)] {
+            for corner in [FieldVector(0,0), .init(105,68), .init(0,68), .init(105,0), LiveMatch.center] {
+                game.cameraTarget = corner
+                let cam = LiveCamera(size: size, game: game, reduced: false)
+                let pt = cam.project(corner)
+                XCTAssertGreaterThan(pt.x, 0.30 * size.width)
+                XCTAssertLessThan(pt.x, 0.70 * size.width)
+                XCTAssertGreaterThan(pt.y, 0.19 * size.height)
+                XCTAssertLessThan(pt.y, 0.75 * size.height)
+                let player = game.players[3]
+                let tap = cam.project(player.position, height: 1.25)
+                XCTAssertEqual(cam.pick(tap, game: game), 3)
+            }
+        }
+    }
+
+    func testAFullRegulationIsFiniteAndEveryGoalHasAnEvent() {
+        for side in [MatchSide.home, .away] {
+            var game = match(side)
+            for frame in 0..<9000 where game.phase != .final {
+                if case .ready = game.phase, game.restartSide == side { game.perform(.pass) }
+                if game.attacking {
+                    game.input.stick = FieldVector(side.attackDirection, sin(Double(frame) * 0.020)).unit
+                    if side.depth(game.ball.position.x) > 87 { game.perform(.shoot, power: 0.5) }
+                } else {
+                    game.input.press = true
+                    if frame.isMultiple(of: 70) { game.perform(.change) }
+                    if frame.isMultiple(of: 32) { game.perform(.tackle) }
+                }
+                game.advance(LiveMatch.step)
+                if frame.isMultiple(of: 60) {
+                    XCTAssertTrue(game.players.allSatisfy { $0.position == $0.position.onField() && $0.velocity.length.isFinite })
+                    XCTAssertTrue(game.ball.position.length.isFinite)
+                    XCTAssertEqual(game.players[game.selected].side, side)
+                }
+            }
+            XCTAssertEqual(game.phase, .final)
+            XCTAssertEqual(game.homeGoals + game.awayGoals, game.goals.count)
+            XCTAssertEqual(game.elapsed, 99)
+        }
+    }
+}

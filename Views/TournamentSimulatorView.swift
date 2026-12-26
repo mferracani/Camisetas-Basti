@@ -7,7 +7,7 @@ struct TournamentSimulatorView: View {
     @State private var bracket = TournamentBracket.empty
     @State private var shortLeague: ShortLeague?
     @State private var pickingLeagueClub = false
-    @State private var mode: TournamentPlayMode = .manual
+    @State private var mode: TournamentPlayMode = .simulated
     @State private var activeSimulation: MatchSimulationContext?
     @State private var wcScores: [String: FixtureScore] = [:]
     @State private var wcCover: WCCover?
@@ -31,14 +31,8 @@ struct TournamentSimulatorView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                LinearGradient(
-                    colors: [Color(hex: "#263645"), Color(hex: "#1C2833")],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
-
-                VStack(spacing: 18) {
+                StadiumBackdrop()
+                VStack(spacing: 15) {
                     header(width: geo.size.width)
 
                     HStack(spacing: 14) {
@@ -47,7 +41,8 @@ struct TournamentSimulatorView: View {
                         }
 
                         TournamentModePicker(mode: $mode)
-                            .textCase(shortLeague == nil ? nil : .uppercase)
+
+                        Spacer(minLength: 0)
 
                         Button {
                             SoundManager.shared.playTap()
@@ -70,19 +65,12 @@ struct TournamentSimulatorView: View {
                                     Text(isWorldCup ? "SIMULAR TODO" : "ARMAR LLAVES")
                                 }
                             }
-                            .font(.custom("Nunito-Black", size: 18))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 22)
-                            .frame(height: 56)
-                            .background(Color(hex: "#FF7B3D"))
-                            .cornerRadius(18)
-                            .shadow(color: Color.black.opacity(0.18), radius: 10, x: 0, y: 6)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(StadiumButton(height: 60))
                         .accessibilityIdentifier(isWorldCup ? "tournament.simulateAll" :
                             (shortLeague == nil ? "tournament.drawCup" : "league.pickClub"))
                     }
-                    .frame(maxWidth: 1120)
+                    .frame(maxWidth: 1220)
 
                     if isWorldCup {
                         WorldCupTournamentBoard(
@@ -120,14 +108,17 @@ struct TournamentSimulatorView: View {
                 .padding(.bottom, 28)
             }
         }
+        .statusBarHidden()
         .onAppear {
             if !isWorldCup, bracket.roundOf16.allSatisfy({ $0.home == nil && $0.away == nil }) {
                 generateBracket()
             }
         }
+        .accessibilityHidden(activeSimulation != nil || wcCover != nil)
         .fullScreenCover(item: $activeSimulation) { context in
             if let home = context.match.home, let away = context.match.away {
-                MatchSimulationModal(home: home, away: away) { result in
+                MatchRoom(home: home, away: away, knockout: true) { report in
+                    guard let result = report.bracket, activeSimulation?.id == context.id else { return }
                     bracket.applySimulation(context: context, result: result)
                     activeSimulation = nil
                 }
@@ -136,12 +127,12 @@ struct TournamentSimulatorView: View {
         .fullScreenCover(item: $wcCover) { cover in
             switch cover {
             case .sim(let context):
-                MatchSimulationModal(
+                MatchRoom(
                     home: context.homeTeam,
                     away: context.awayTeam,
                     homeFlag: context.homeFlag,
                     awayFlag: context.awayFlag,
-                    showsPenaltyShootout: context.isKnockout
+                    knockout: context.isKnockout
                 ) { result in
                     finishWCSim(context, result: result)
                 }
@@ -164,20 +155,17 @@ struct TournamentSimulatorView: View {
     }
 
     private func header(width: CGFloat) -> some View {
-        HStack {
-            BackButton {
-                dismiss()
-            }
-            Spacer()
-            VStack(spacing: 2) {
-                Text(shortLeague == nil ? "SIMULAR TORNEO" : "LIGA CORTA")
-                    .font(.custom("Nunito-Black", size: min(width * 0.034, 42)))
-                    .foregroundColor(.white)
+        HStack(spacing: 21) {
+            BackButton { dismiss() }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(shortLeague != nil ? "LIGA CORTA" : isWorldCup ? "TORNEOS" : "COPA DE CLUBES")
+                    .font(Stadium.headline(min(width * 0.034, 42)))
+                    .foregroundStyle(.white)
                 Text(shortLeague != nil && mode == .manual ? "TOCÁ UN ESCUDO O ELEGÍ EMPATE" : mode.subtitle)
-                    .font(.custom("Nunito-Black", size: 14))
-                    .foregroundColor(.white.opacity(0.62))
+                    .font(Stadium.type(14))
+                    .foregroundStyle(Stadium.ice).lineLimit(1).minimumScaleFactor(0.65)
             }
-            Spacer()
+            Spacer(minLength: 0)
             if isWorldCup {
                 HStack(spacing: 10) {
                     Button {
@@ -213,7 +201,7 @@ struct TournamentSimulatorView: View {
                 .padding(4)
                 .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 18))
             }
-        }
+        }.frame(maxWidth: 1220)
     }
 
     private func formatButton(league: Bool) -> some View {
@@ -224,10 +212,10 @@ struct TournamentSimulatorView: View {
             shortLeague = league ? ShortLeague.load(countryID: selectedCountryId) : nil
         } label: {
             Label(league ? "LIGA" : "COPA", systemImage: league ? "list.number" : "trophy.fill")
-                .font(.custom("Nunito-Black", size: 16))
+                .font(Stadium.type(16))
                 .frame(minWidth: 94, minHeight: 56)
                 .foregroundColor(selected ? Color(hex: "#20323F") : .white)
-                .background(selected ? Color.white : Color.clear, in: RoundedRectangle(cornerRadius: 14))
+                .background(selected ? Stadium.lime : Color.clear, in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(league ? "tournament.league" : "tournament.cup")
@@ -277,10 +265,12 @@ struct TournamentSimulatorView: View {
         crownWorldCupChampionIfNeeded(matchId: matchId)
     }
 
-    private func finishWCSim(_ context: WorldCupSimContext, result: MatchSimulationResult) {
+    private func finishWCSim(_ context: WorldCupSimContext, result: MatchReport) {
+        guard wcScores[context.matchId]?.isComplete != true else { return }
         var score = FixtureScore(home: result.homeGoals, away: result.awayGoals)
         if context.isKnockout && result.homeGoals == result.awayGoals {
-            score.penaltyWinnerId = (result.winner.id == context.homeTeam.id) ? context.homeFixtureId : context.awayFixtureId
+            score.penalties = result.penalties
+            score.penaltyWinnerId = (result.winner?.id == context.homeTeam.id) ? context.homeFixtureId : context.awayFixtureId
         }
         wcScores[context.matchId] = score
         if context.matchId == "wc26_m104", let champion = worldCup.champion(scores: wcScores) {
@@ -527,8 +517,8 @@ private struct ShortLeagueBoard: View {
     @State private var watching: ShortLeague.Game?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let gold = Color(hex: "#FFDA69")
-    private let green = Color(hex: "#85ECA8")
+    private let gold = Stadium.lime
+    private let green = Stadium.ice
     private let orange = Color(hex: "#FFAD88")
     private let ink = Color(hex: "#18303A")
     private var division: Int { selectedDivision ?? league.favoriteDivision ?? 0 }
@@ -551,15 +541,16 @@ private struct ShortLeagueBoard: View {
                 }
                 .frame(maxWidth: .infinity)
                 .foregroundColor(.white)
-                .font(.custom("Nunito-Black", size: 16))
+                .font(Stadium.type(16))
             }
         }
+        .accessibilityHidden(watching != nil)
         .sheet(isPresented: $pickingClub) { clubPicker }
         .fullScreenCover(item: $watching) { game in
             if let home = team(game.home), let away = team(game.away) {
                 let support: MatchSide? = league.favorite == game.home ? .home
                     : (league.favorite == game.away ? .away : nil)
-                MatchSimulationModal(home: home, away: away, showsPenaltyShootout: false,
+                MatchRoom(home: home, away: away, knockout: false,
                                      supportedSide: support) { result in
                     finish(game, home: result.homeGoals, away: result.awayGoals)
                     watching = nil
@@ -573,7 +564,7 @@ private struct ShortLeagueBoard: View {
         return VStack(spacing: 5) {
             HStack(spacing: 6) {
                 Text("DIVISIÓN")
-                    .font(.custom("Nunito-Black", size: 17))
+                    .font(Stadium.type(17))
                 Spacer(minLength: 2)
                 ForEach(league.divisions.indices, id: \.self) { index in
                     Button {
@@ -581,7 +572,7 @@ private struct ShortLeagueBoard: View {
                         selectedDivision = index
                     } label: {
                         Text("\(index + 1)")
-                            .font(.custom("Nunito-Black", size: 21))
+                            .font(Stadium.type(21))
                             .frame(width: 56, height: 56)
                             .foregroundColor(index == division ? ink : .white)
                             .background(index == division ? Color.white : Color.white.opacity(0.1),
@@ -608,7 +599,7 @@ private struct ShortLeagueBoard: View {
                 Text("DIF").frame(width: 38)
                 Text("PTS").frame(width: 45)
             }
-            .font(.custom("Nunito-Black", size: 13))
+            .font(Stadium.type(13))
             .foregroundColor(.white.opacity(0.75))
             .padding(.horizontal, 10)
             ForEach(Array(rows.enumerated()), id: \.element.id) { position, row in
@@ -617,7 +608,7 @@ private struct ShortLeagueBoard: View {
                 }
             }
             Text("GANAR +3     EMPATAR +1     PERDER 0")
-                .font(.custom("Nunito-Black", size: 14))
+                .font(Stadium.type(14))
                 .padding(.top, 6)
                 .foregroundColor(.white.opacity(0.83))
                 .accessibilityHint("Desempate por diferencia de goles, goles a favor y orden del sorteo.")
@@ -653,14 +644,14 @@ private struct ShortLeagueBoard: View {
                         Image(systemName: drops ? "arrow.down.circle.fill" : (top ? "trophy.fill" : "arrow.up.circle.fill"))
                         Text(status)
                     }
-                    .font(.custom("Nunito-Black", size: 12))
+                    .font(Stadium.type(12))
                     .foregroundColor(color)
                     .fixedSize()
                 }
                 Text("\(row.played)").frame(width: 30)
                 Text(row.difference > 0 ? "+\(row.difference)" : "\(row.difference)").frame(width: 38)
                 Text("\(row.points)")
-                    .font(.custom("Nunito-Black", size: 23))
+                    .font(Stadium.type(23))
                     .foregroundColor(color)
                     .frame(width: 45)
             }
@@ -684,9 +675,9 @@ private struct ShortLeagueBoard: View {
                 dayButton(previous: true)
                 Spacer()
                 VStack(spacing: 1) {
-                    Text("TEMPORADA \(league.season)").font(.custom("Nunito-Black", size: 13)).foregroundColor(gold)
+                    Text("TEMPORADA \(league.season)").font(Stadium.type(13)).foregroundColor(gold)
                     Text(summary ? "RESULTADOS" : "FECHA \(day + 1) DE \(league.dayCount)")
-                        .font(.custom("Nunito-Black", size: 23))
+                        .font(Stadium.type(23))
                 }
                 Spacer()
                 dayButton(previous: false)
@@ -715,7 +706,7 @@ private struct ShortLeagueBoard: View {
                         saveProgress(after: played)
                     }
                     Text("SE JUEGA LO QUE FALTA EN TODAS LAS DIVISIONES")
-                        .font(.custom("Nunito-Black", size: 12))
+                        .font(Stadium.type(12))
                         .foregroundColor(.white.opacity(0.75))
                 } else {
                     primaryButton(league.finished ? "VER RESULTADOS" : "IR A LA FECHA \(league.currentDay + 1)", symbol: "arrow.right") {
@@ -755,11 +746,12 @@ private struct ShortLeagueBoard: View {
                 HStack {
                     clubLabel(home)
                     Text("\(score.home) – \(score.away)")
-                        .font(.custom("Nunito-Black", size: 26)).monospacedDigit()
+                        .font(Stadium.type(26)).monospacedDigit()
                     clubLabel(away)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(home.name) \(score.home), \(away.name) \(score.away)")
+                .accessibilityIdentifier("league.score.\(game.id)")
             } else if mode == .simulated {
                 Button {
                     SoundManager.shared.playTap()
@@ -779,7 +771,7 @@ private struct ShortLeagueBoard: View {
                     Button { finish(game, home: 1, away: 0) } label: { clubLabel(home) }
                         .accessibilityLabel("Gana \(home.name)")
                     Button { finish(game, home: 0, away: 0) } label: {
-                        Text("EMPATE").font(.custom("Nunito-Black", size: 14))
+                        Text("EMPATE").font(Stadium.type(14))
                             .frame(width: 88, height: 56)
                             .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
                     }
@@ -798,7 +790,7 @@ private struct ShortLeagueBoard: View {
     private func clubLabel(_ club: Team) -> some View {
         HStack(spacing: 6) {
             FootballBadge(crest: club.crest, size: 42)
-            Text(club.short.uppercased()).font(.custom("Nunito-Black", size: 18))
+            Text(club.short.uppercased()).font(Stadium.type(18))
         }
         .frame(maxWidth: .infinity, minHeight: 56)
         .contentShape(Rectangle())
@@ -832,8 +824,8 @@ private struct ShortLeagueBoard: View {
             Image(systemName: symbol).font(.system(size: 25)).foregroundColor(color)
             FootballBadge(crest: club.crest, size: 42)
             VStack(alignment: .leading) {
-                Text(text).font(.custom("Nunito-Black", size: 13)).foregroundColor(color)
-                Text(club.name.uppercased()).font(.custom("Nunito-Black", size: 19))
+                Text(text).font(Stadium.type(13)).foregroundColor(color)
+                Text(club.name.uppercased()).font(Stadium.type(19))
             }
             Spacer()
         }
@@ -847,7 +839,7 @@ private struct ShortLeagueBoard: View {
             action()
         } label: {
             Label(text, systemImage: symbol)
-                .font(.custom("Nunito-Black", size: 18))
+                .font(Stadium.type(18))
                 .frame(maxWidth: .infinity, minHeight: 60)
                 .foregroundColor(ink)
                 .background(gold, in: RoundedRectangle(cornerRadius: 18))
@@ -858,7 +850,7 @@ private struct ShortLeagueBoard: View {
     private var clubPicker: some View {
         VStack(spacing: 14) {
             HStack {
-                Text("ELEGÍ TU EQUIPO").font(.custom("Nunito-Black", size: 25))
+                Text("ELEGÍ TU EQUIPO").font(Stadium.type(25))
                 Spacer()
                 Button { pickingClub = false } label: {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 30)).frame(width: 56, height: 56)
@@ -874,7 +866,7 @@ private struct ShortLeagueBoard: View {
                         } label: {
                             VStack {
                                 FootballBadge(crest: club.crest, size: 46)
-                                Text(club.name.uppercased()).font(.custom("Nunito-Black", size: 14))
+                                Text(club.name.uppercased()).font(Stadium.type(14))
                                     .lineLimit(2).minimumScaleFactor(0.75)
                             }
                             .frame(maxWidth: .infinity, minHeight: 96)
@@ -919,11 +911,12 @@ private struct WorldCupHeaderButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.custom("Nunito-Black", size: 13))
-            .foregroundColor(isPrimary ? .white : Color(hex: "#263645"))
+            .font(Stadium.type(13))
+            .foregroundColor(isPrimary ? Stadium.ink : .white)
             .padding(.horizontal, 15)
-            .frame(height: 50)
-            .background(Capsule().fill(isPrimary ? Color(hex: "#FF7B3D") : .white))
+            .frame(height: 56)
+            .background(isPrimary ? Stadium.lime : Stadium.panel, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Stadium.line))
             .opacity(configuration.isPressed ? 0.72 : 1)
     }
 }
@@ -937,6 +930,7 @@ private struct LeaguePicker: View {
         Menu {
             ForEach(leagues) { league in
                 Button(league.name) {
+                    guard selectedCountryId != league.id else { return }
                     selectedCountryId = league.id
                     onChange()
                 }
@@ -946,16 +940,17 @@ private struct LeaguePicker: View {
                 Text(leagues.first(where: { $0.id == selectedCountryId })?.flag ?? "")
                     .font(.system(size: 24))
                 Text(leagues.first(where: { $0.id == selectedCountryId })?.name ?? "")
-                    .font(.custom("Nunito-Black", size: 18))
+                    .font(Stadium.type(18))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 13, weight: .black))
             }
             .foregroundColor(Color(hex: "#263645"))
             .padding(.horizontal, 22)
             .frame(height: 56)
-            .background(Color.white)
+            .background(Stadium.lime)
             .cornerRadius(18)
         }
+        .accessibilityIdentifier("tournament.competition")
     }
 }
 
@@ -964,12 +959,12 @@ private struct TournamentModePicker: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            modeButton(.manual)
             modeButton(.simulated)
+            modeButton(.manual)
         }
         .padding(4)
-        .frame(height: 56)
-        .background(Color.white.opacity(0.12))
+        .frame(height: 64)
+        .background(Stadium.panel)
         .cornerRadius(18)
         .overlay(
             RoundedRectangle(cornerRadius: 18)
@@ -984,16 +979,19 @@ private struct TournamentModePicker: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: value.icon)
-                Text(value.title)
+                Text(value.title.uppercased())
             }
-            .font(.custom("Nunito-Black", size: 15))
+            .font(Stadium.type(15))
             .foregroundColor(mode == value ? Color(hex: "#263645") : .white.opacity(0.72))
             .padding(.horizontal, 16)
-            .frame(height: 48)
-            .background(mode == value ? Color.white : Color.clear)
+            .frame(height: 56)
+            .background(mode == value ? Stadium.ice : Color.clear)
             .cornerRadius(14)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(value.title)
+        .accessibilityAddTraits(mode == value ? .isSelected : [])
+        .accessibilityIdentifier(value == .simulated ? "tournament.matches" : "tournament.manual")
     }
 }
 
@@ -1008,10 +1006,15 @@ private struct TournamentBracketBoard: View {
         min(max(size.width * 0.03, 32), 48)
     }
 
+    private var treeHeight: CGFloat {
+        let games: CGFloat = bracket.usesRoundOf32 ? 8 : 4
+        return max(size.height - 306, games * (mode == .manual ? 138 : 126))
+    }
+
     var body: some View {
         ZStack {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+            ScrollView([.horizontal, .vertical]) {
+                HStack(spacing: 0) {
                     if bracket.usesRoundOf32 {
                         bracketColumn(title: "RONDA DE 32", matches: $bracket.roundOf32, round: .roundOf32)
                         connectorColumn(lines: 16)
@@ -1025,7 +1028,7 @@ private struct TournamentBracketBoard: View {
 
                     VStack(spacing: 18) {
                         Text(title)
-                            .font(.custom("Nunito-Black", size: 22))
+                            .font(Stadium.type(22))
                             .foregroundColor(.white)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
@@ -1035,23 +1038,23 @@ private struct TournamentBracketBoard: View {
                             .foregroundColor(bracket.champion == nil ? Color(hex: "#D9DEE6") : Color(hex: "#FFC93C"))
                             .shadow(color: Color.black.opacity(0.28), radius: 8, x: 0, y: 8)
 
-                        finalMatch
+                        finalMatch.disabled(!bracket.final.isPlayable)
                     }
-                    .frame(width: min(max(size.width * 0.13, 142), 184))
+                    .frame(width: 178)
 
-                    connectorColumn(lines: 2)
+                    connectorColumn(reversed: true, lines: 2)
                     bracketColumn(title: "SEMIS", matches: $bracket.semiFinalsRight, round: .semiFinalsRight)
-                    connectorColumn(lines: 4)
+                    connectorColumn(reversed: true, lines: 4)
                     bracketColumn(title: "CUARTOS", matches: $bracket.quarterFinalsRight, round: .quarterFinalsRight)
-                    connectorColumn(lines: 8)
+                    connectorColumn(reversed: true, lines: 8)
                     bracketColumn(title: "OCTAVOS", matches: $bracket.roundOf16Right, round: .roundOf16Right)
                     if bracket.usesRoundOf32 {
-                        connectorColumn(lines: 16)
+                        connectorColumn(reversed: true, lines: 16)
                         bracketColumn(title: "RONDA DE 32", matches: $bracket.roundOf32Right, round: .roundOf32Right)
                     }
                 }
                 .padding(18)
-                .background(Color.white.opacity(0.06))
+                .background(Stadium.panel.opacity(0.53))
                 .cornerRadius(24)
                 .overlay(
                     RoundedRectangle(cornerRadius: 24)
@@ -1084,7 +1087,7 @@ private struct TournamentBracketBoard: View {
                     advance(.final, slot: .home)
                 }
                 Text("FINAL")
-                    .font(.custom("Nunito-Black", size: 13))
+                    .font(Stadium.type(13))
                     .foregroundColor(.white.opacity(0.62))
                 BracketSlot(team: bracket.final.away, crestSize: crestSize + 6) {
                     advance(.final, slot: .away)
@@ -1093,7 +1096,7 @@ private struct TournamentBracketBoard: View {
             if let champion = bracket.champion {
                 VStack(spacing: 8) {
                     Text("CAMPEÓN")
-                        .font(.custom("Nunito-Black", size: 13))
+                        .font(Stadium.type(13))
                         .foregroundColor(Color(hex: "#FFC93C"))
                     CrestView(crest: champion.crest, size: crestSize + 18)
                 }
@@ -1103,10 +1106,11 @@ private struct TournamentBracketBoard: View {
     }
 
     private func bracketColumn(title: String, matches: Binding<[TournamentMatch]>, round: TournamentRound) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             Text(title)
-                .font(.custom("Nunito-Black", size: 13))
-                .foregroundColor(.white.opacity(0.7))
+                .font(Stadium.headline(19))
+                .foregroundColor(Stadium.ice)
+                .frame(height: 32)
             ForEach(matches.indices, id: \.self) { index in
                 MatchView(
                     match: matches[index],
@@ -1118,21 +1122,37 @@ private struct TournamentBracketBoard: View {
                 } onSimulate: {
                     startSimulation(round: round, matchIndex: index, match: matches[index].wrappedValue)
                 }
+                .frame(height: treeHeight / CGFloat(max(1, matches.count)))
             }
         }
-        .frame(width: min(max(size.width * 0.08, 84), 118))
+        .frame(width: min(188, max(157, size.width * 0.14)))
     }
 
-    private func connectorColumn(lines: Int) -> some View {
-        VStack(spacing: 0) {
-            ForEach(0..<lines, id: \.self) { _ in
-                Rectangle()
-                    .fill(Color.white.opacity(0.35))
-                    .frame(width: 18, height: 2)
-                    .frame(maxHeight: .infinity)
+    private func connectorColumn(reversed: Bool = false, lines: Int) -> some View {
+        let count = lines / 2
+        let pitch = treeHeight / CGFloat(count)
+        return Canvas { context, size in
+            let left: CGFloat = reversed ? size.width : 0
+            let right: CGFloat = reversed ? 0 : size.width
+            let mid = size.width / 2
+            var path = Path()
+            for row in stride(from: 0, to: count, by: 2) {
+                let y = (CGFloat(row) + 0.5) * pitch
+                path.move(to: CGPoint(x: left, y: y))
+                path.addLine(to: CGPoint(x: mid, y: y))
+                if count > 1 {
+                    path.addLine(to: CGPoint(x: mid, y: y + pitch))
+                    path.addLine(to: CGPoint(x: left, y: y + pitch))
+                }
+                let centre = count > 1 ? y + pitch / 2 : y
+                path.move(to: CGPoint(x: mid, y: centre))
+                path.addLine(to: CGPoint(x: right, y: centre))
             }
+            context.stroke(path, with: .color(Stadium.ice.opacity(0.45)), style: .init(lineWidth: 2, lineJoin: .round))
         }
-        .frame(width: 20)
+        .frame(width: 26, height: treeHeight)
+        .padding(.top, 32)
+        .accessibilityHidden(true)
     }
 
     private func advance(_ round: TournamentRound, matchIndex: Int = 0, slot: MatchSide) {
@@ -1141,7 +1161,7 @@ private struct TournamentBracketBoard: View {
     }
 
     private func startSimulation(round: TournamentRound, matchIndex: Int, match: TournamentMatch) {
-        guard match.isPlayable, match.result == nil else { return }
+        guard match.available else { return }
         SoundManager.shared.playTap()
         onSimulate(MatchSimulationContext(round: round, matchIndex: matchIndex, match: match))
     }
@@ -1174,6 +1194,7 @@ private struct MatchView: View {
                         onPick(.away)
                     }
                 }
+                .disabled(!match.isPlayable)
             }
         }
         .padding(.vertical, 4)
@@ -1189,85 +1210,53 @@ private struct SimulatedMatchCard: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 5) {
-                if let title {
-                    Text(title)
-                        .font(.custom("Nunito-Black", size: 11))
-                        .foregroundColor(.white.opacity(0.62))
-                }
+            VStack(spacing: 4) {
+                if let title { Text(title).font(Stadium.headline(17)).foregroundStyle(Stadium.ice) }
+                teamRow(match.home, score: match.result?.homeGoals)
+                teamRow(match.away, score: match.result?.awayGoals)
                 HStack(spacing: 6) {
-                    teamRow(team: match.home, score: match.result?.homeGoals)
-                    Text(match.result == nil ? "VS" : "-")
-                        .font(.custom("Nunito-Black", size: 10))
-                        .foregroundColor(.white.opacity(0.52))
-                    teamRow(team: match.away, score: match.result?.awayGoals)
+                    if match.available { Image(systemName: "play.fill") }
+                    Text(statusText)
                 }
-                Text(statusText)
-                    .font(.custom("Nunito-Black", size: 9))
-                    .foregroundColor(statusColor)
-                    .lineLimit(1)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .font(Stadium.type(13))
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .foregroundStyle(isRecommended ? Stadium.ink : match.available ? Stadium.lime : .white.opacity(0.74))
+                .background(isRecommended ? Stadium.lime : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
             }
-            .padding(7)
-            .frame(height: title == nil ? crestSize * 2 + 20 : crestSize * 2 + 40)
-            .background(backgroundColor)
-            .cornerRadius(14)
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(borderColor, lineWidth: isRecommended ? 2 : 1)
-            )
-            .shadow(color: isRecommended ? Color(hex: "#FFC93C").opacity(0.26) : Color.clear, radius: 10, x: 0, y: 0)
+            .padding(9)
+            .background(Stadium.panel, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(isRecommended ? Stadium.lime : Stadium.line, lineWidth: isRecommended ? 2 : 1))
         }
         .buttonStyle(.plain)
-        .disabled(!match.isPlayable || match.result != nil)
+        .disabled(!match.available)
+        .accessibilityIdentifier("cup.play.\(match.home?.id ?? "bye").\(match.away?.id ?? "bye")")
     }
 
-    private func teamRow(team: Team?, score: Int?) -> some View {
-        HStack(spacing: 5) {
+    private func teamRow(_ team: Team?, score: Int?) -> some View {
+        let won = team != nil && match.winner == team
+        return HStack(spacing: 8) {
             if let team {
-                FootballBadge(crest: team.crest, size: crestSize * 0.72)
-                Text(team.short.uppercased())
-                    .font(.custom("Nunito-Black", size: 9))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                if let score {
-                    Text("\(score)")
-                        .font(.custom("Nunito-Black", size: 13))
-                        .foregroundColor(.white)
-                }
+                FootballBadge(crest: team.crest, size: min(30, crestSize))
+                Text(team.short.uppercased()).font(Stadium.type(15)).lineLimit(1).minimumScaleFactor(0.65)
+                Spacer(minLength: 0)
+                if let score { Text("\(score)").font(Stadium.type(17)) }
+                else if won { Image(systemName: "checkmark.circle.fill") }
             } else {
-                Circle()
-                    .stroke(Color.white.opacity(0.22), style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
-                    .frame(width: crestSize * 0.72, height: crestSize * 0.72)
-                Text("LIBRE")
-                    .font(.custom("Nunito-Black", size: 8))
-                    .foregroundColor(.white.opacity(0.35))
+                Circle().stroke(.white.opacity(0.28), style: .init(lineWidth: 1.4, dash: [3,3])).frame(width: 28, height: 28)
+                Text(match.winner == nil ? "A DEFINIR" : "LIBRE").font(Stadium.type(12))
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
         }
+        .frame(height: 30)
+        .foregroundStyle(team == nil ? .white.opacity(0.5) : won ? Stadium.lime : .white)
     }
 
     private var statusText: String {
-        if match.result != nil { return "FINALIZADO" }
+        if let shootout = match.result?.penalties { return shootout.display }
+        if match.winner != nil { return match.isPlayable ? "FINALIZADO" : "PASE DIRECTO" }
         if !match.isPlayable { return "FALTA RIVAL" }
-        return isRecommended ? "JUGAR AHORA" : "PENDIENTE"
-    }
-
-    private var statusColor: Color {
-        if match.result != nil { return Color(hex: "#7DDB8B") }
-        if !match.isPlayable { return .white.opacity(0.34) }
-        return isRecommended ? Color(hex: "#FFC93C") : .white.opacity(0.6)
-    }
-
-    private var backgroundColor: Color {
-        if match.result != nil { return Color(hex: "#2B5840").opacity(0.55) }
-        if !match.isPlayable { return Color.white.opacity(0.04) }
-        return Color.white.opacity(isRecommended ? 0.16 : 0.1)
-    }
-
-    private var borderColor: Color {
-        if isRecommended && match.result == nil && match.isPlayable { return Color(hex: "#FFC93C") }
-        return Color.white.opacity(match.isPlayable ? 0.16 : 0.08)
+        return isRecommended ? "JUGAR AHORA" : "JUGAR"
     }
 }
 
@@ -1282,7 +1271,7 @@ private struct BracketSlot: View {
                 if let team {
                     FootballBadge(crest: team.crest, size: crestSize)
                     Text(team.short.uppercased())
-                        .font(.custom("Nunito-Black", size: 11))
+                        .font(Stadium.type(11))
                         .foregroundColor(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -1291,13 +1280,13 @@ private struct BracketSlot: View {
                         .stroke(Color.white.opacity(0.28), style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
                         .frame(width: crestSize, height: crestSize)
                     Text("LIBRE")
-                        .font(.custom("Nunito-Black", size: 10))
+                        .font(Stadium.type(10))
                         .foregroundColor(.white.opacity(0.42))
                 }
                 Spacer(minLength: 0)
             }
             .padding(6)
-            .frame(height: crestSize + 12)
+            .frame(height: max(56, crestSize + 12))
             .background(Color.white.opacity(team == nil ? 0.04 : 0.1))
             .cornerRadius(12)
         }
@@ -1365,12 +1354,12 @@ struct ChampionGloryOverlay: View {
                 .scaleEffect(animate ? 1 : 0.72)
 
                 Text("CAMPEÓN")
-                    .font(.custom("Nunito-Black", size: useWorldCupTrophy ? 62 : 54))
+                    .font(Stadium.type(useWorldCupTrophy ? 62 : 54))
                     .foregroundColor(Color(hex: "#FFC93C"))
                     .shadow(color: Color.black.opacity(0.42), radius: 8, x: 0, y: 6)
 
                 Text(champion.name.uppercased())
-                    .font(.custom("Nunito-Black", size: 30))
+                    .font(Stadium.type(30))
                     .foregroundColor(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
@@ -1651,12 +1640,7 @@ struct MatchSimulationModal: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                LinearGradient(
-                    colors: [Color(hex: "#132D38"), Color(hex: "#132722")],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
+                StadiumBackdrop()
 
                 VStack(spacing: 14) {
                     scoreboard
@@ -2038,9 +2022,9 @@ struct MatchSimulationModal: View {
                 Text(scoreboardTitle)
                     .font(.system(size: 25, weight: .black, design: .rounded))
                     .monospacedDigit()
-                    .foregroundColor(Color(hex: "#FFC93C"))
+                    .foregroundColor(Stadium.lime)
                 Text(scoreboardSubtitle)
-                    .font(.custom("Nunito-Black", size: 10))
+                    .font(Stadium.type(10))
                     .foregroundColor(.white.opacity(0.52))
             }
             .accessibilityElement(children: .ignore)
@@ -2052,11 +2036,11 @@ struct MatchSimulationModal: View {
         .padding(.vertical, 14)
           GeometryReader { geometry in
               Rectangle().fill(.white.opacity(0.08))
-              Rectangle().fill(Color(hex: "#7DDB8B"))
+              Rectangle().fill(Stadium.lime)
                   .frame(width: geometry.size.width * officialProgress)
           }.frame(height: 3)
         }
-        .background(Color(hex: "#10242E").opacity(0.95))
+        .background(Stadium.ink.opacity(0.95))
         .cornerRadius(24)
         .overlay(
             RoundedRectangle(cornerRadius: 24)
@@ -2103,8 +2087,8 @@ struct MatchSimulationModal: View {
             }
             if let penaltyScore {
                 Text("P \(penaltyScore)")
-                    .font(.custom("Nunito-Black", size: 15))
-                    .foregroundColor(Color(hex: "#FFC93C"))
+                    .font(Stadium.type(15))
+                    .foregroundColor(Stadium.lime)
                     .monospacedDigit()
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
@@ -2125,7 +2109,7 @@ struct MatchSimulationModal: View {
         let team = team(for: side)
         let flag = side == .home ? homeFlag : awayFlag
         let chosen = supportedSide == side
-        let accent = Color(hex: "#FFC93C")
+        let accent = Stadium.lime
         let shape = RoundedRectangle(cornerRadius: 16)
         return Button {
             toggleSupport(side)
@@ -2164,7 +2148,7 @@ struct MatchSimulationModal: View {
         let age = goalAge(for: side)
         return Text("\(score)")
             .font(.system(size: 46, weight: .black, design: .rounded))
-            .foregroundColor(age == nil ? .white : Color(hex: "#FFC93C")).monospacedDigit()
+            .foregroundColor(age == nil ? .white : Stadium.lime).monospacedDigit()
             .frame(minWidth: 54)
             .padding(.vertical, 3)
             .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06)))
@@ -2269,8 +2253,8 @@ struct MatchSimulationModal: View {
             Text(title).font(.system(size: 12, weight: .black, design: .rounded))
         }
         .frame(width: 84, height: 60)
-        .foregroundColor(highlighted ? Color(hex: "#10242E") : .white)
-        .background(highlighted ? Color(hex: "#FFC93C") : Color(hex: "#28525C"),
+        .foregroundColor(highlighted ? Stadium.ink : .white)
+        .background(highlighted ? Stadium.lime : Stadium.panel,
                     in: RoundedRectangle(cornerRadius: 18))
         .contentShape(Rectangle())
     }
@@ -2280,10 +2264,10 @@ struct MatchSimulationModal: View {
             Image(systemName: changeAnnouncement == nil ? eventIcon : "arrow.left.arrow.right")
                 .font(.system(size: 23, weight: .bold))
                 .frame(width: 44, height: 40)
-                .foregroundColor(Color(hex: "#FFC93C"))
+                .foregroundColor(Stadium.lime)
             Text(changeAnnouncement ?? currentEvent)
             .font(.system(size: 22, weight: .black, design: .rounded))
-            .foregroundColor((currentEvent.contains("GOOOL") || currentEvent.contains("ATAJAD")) ? Color(hex: "#FFC93C") : .white)
+            .foregroundColor((currentEvent.contains("GOOOL") || currentEvent.contains("ATAJAD")) ? Stadium.lime : .white)
             .lineLimit(2)
             .minimumScaleFactor(0.65)
             Spacer(minLength: 0)
@@ -2315,15 +2299,15 @@ struct MatchSimulationModal: View {
     private var finishedPanel: some View {
         VStack(spacing: 16) {
             Text(finishedTitle)
-                .font(.custom("Nunito-Black", size: 24))
-                .foregroundColor(Color(hex: "#FFC93C"))
+                .font(Stadium.type(24))
+                .foregroundColor(Stadium.lime)
             Group {
                 if isDrawWithoutPenalty {
                     HStack(spacing: 20) {
                         teamMark(team: home, flag: homeFlag, size: 74)
                         Text("-")
-                            .font(.custom("Nunito-Black", size: 36))
-                            .foregroundColor(Color(hex: "#FFC93C"))
+                            .font(Stadium.type(36))
+                            .foregroundColor(Stadium.lime)
                         teamMark(team: away, flag: awayFlag, size: 74)
                     }
                 } else if let winnerFlag {
@@ -2334,32 +2318,36 @@ struct MatchSimulationModal: View {
             }
             .padding(14)
             .background(Circle().fill(Color.white))
-            .shadow(color: Color(hex: "#FFC93C").opacity(0.75), radius: 22, x: 0, y: 0)
+            .shadow(color: Stadium.lime.opacity(0.75), radius: 22, x: 0, y: 0)
             Text(isDrawWithoutPenalty ? "EMPATE" : result.winner.name.uppercased())
-                .font(.custom("Nunito-Black", size: 34))
+                .font(Stadium.headline(40))
                 .foregroundColor(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             Text("\(result.homeGoals) - \(result.awayGoals)")
-                .font(.custom("Nunito-Black", size: 48))
+                .font(Stadium.headline(54))
                 .foregroundColor(.white)
                 .monospacedDigit()
             if let finalPenaltyScore, shouldShowPenaltyShootout {
                 Text("PENALES \(home.short.uppercased()) \(finalPenaltyScore.home) - \(finalPenaltyScore.away) \(away.short.uppercased())")
-                    .font(.custom("Nunito-Black", size: 17))
-                    .foregroundColor(Color(hex: "#FFC93C"))
+                    .font(Stadium.type(17))
+                    .foregroundColor(Stadium.lime)
                     .monospacedDigit()
             }
             Button {
                 if soundEnabled { SoundManager.shared.playTap() }
-                onFinish(result)
+                var report = result
+                if let finalPenaltyScore, shouldShowPenaltyShootout {
+                    report.penalties = PenaltyScore(home: finalPenaltyScore.home, away: finalPenaltyScore.away)
+                }
+                onFinish(report)
             } label: {
                 Text("CERRAR")
-                    .font(.custom("Nunito-Black", size: 20))
-                    .foregroundColor(Color(hex: "#263645"))
+                    .font(Stadium.type(20))
+                    .foregroundColor(Stadium.ink)
                     .padding(.horizontal, 42)
                     .frame(height: 58)
-                    .background(Color(hex: "#FFC93C"))
+                    .background(Stadium.lime)
                     .cornerRadius(20)
             }
             .buttonStyle(.plain)
@@ -2367,11 +2355,11 @@ struct MatchSimulationModal: View {
         }
         .padding(36)
         .frame(maxWidth: 540)
-        .background(Color(hex: "#172330").opacity(0.94))
+        .background(Stadium.ink.opacity(0.94))
         .cornerRadius(30)
         .overlay(
             RoundedRectangle(cornerRadius: 30)
-                .stroke(Color(hex: "#FFC93C").opacity(0.72), lineWidth: 2)
+                .stroke(Stadium.lime.opacity(0.72), lineWidth: 2)
         )
         .shadow(color: Color.black.opacity(0.34), radius: 30, x: 0, y: 18)
     }
@@ -2777,7 +2765,7 @@ private struct PenaltyShootoutStrip: View {
 
 // One world-space play, sampled by both cameras. The goal line is z = 0;
 // x runs along the crossbar, y is height and the penalty spot is at z = 11.
-private struct PenaltyScene {
+struct PenaltyScene {
     static func slot(_ index: Int) -> Int { [9, 8, 10, 7, 6, 5, 4, 3, 2, 1, 0][(index / 2) % 11] }
     let shot: PenaltyShot
     let index: Int
@@ -3042,7 +3030,7 @@ private struct PenaltyScene {
 
     private func keeper(_ ctx: inout GraphicsContext, _ cam: Camera) {
         let side: CGFloat = shot.keeperTarget.x < 0.5 ? -1 : 1
-        let centerSave = !goal && abs(targetX) < 0.01
+        let centerSave = abs(shot.keeperTarget.x - 0.5) < 0.001
         let push = ease((time - 0.542) / 0.238)
         let load = ease((time - 0.34) / 0.16) * (1 - push)
         let land = ease(after / 0.58)
@@ -3644,7 +3632,7 @@ private enum TournamentPlayMode: String {
     var subtitle: String {
         switch self {
         case .manual: return "TOCÁ UN ESCUDO PARA HACERLO AVANZAR"
-        case .simulated: return "TOCÁ UN PARTIDO PARA JUGARLO"
+        case .simulated: return "ELEGÍ UN PARTIDO PARA JUGAR O SIMULAR"
         }
     }
 }
@@ -3661,44 +3649,40 @@ struct TournamentSeedPlan {
         let supportedTeams = Array(teams.prefix(32))
         usesRoundOf32 = supportedTeams.count > 16
 
-        if usesRoundOf32 {
-            let midpoint = min(15, supportedTeams.count)
-            let leftTeams = Array(supportedTeams.prefix(midpoint))
-            let rightTeams = Array(supportedTeams.dropFirst(midpoint))
-            openingSlots = Self.sideSlots(for: leftTeams) + Self.sideSlots(for: rightTeams)
-        } else {
-            openingSlots = supportedTeams.map(Optional.some)
-                + Array(repeating: nil, count: max(0, 16 - supportedTeams.count))
-        }
+        let midpoint = (supportedTeams.count + 1) / 2
+        let pairCount = usesRoundOf32 ? 8 : 4
+        openingSlots = Self.sideSlots(for: supportedTeams.prefix(midpoint), pairs: pairCount)
+            + Self.sideSlots(for: supportedTeams.dropFirst(midpoint), pairs: pairCount)
     }
 
-    private static func sideSlots(for teams: [Team]) -> [Team?] {
-        var slots = teams.map(Optional.some)
-        if slots.count < 16 {
-            slots.insert(nil, at: min(1, slots.count))
+    /// Place one entrant in every opening match before giving any match
+    /// two. Allocate byes on both wings, keeping the shuffled club order.
+    private static func sideSlots(for teams: ArraySlice<Team>, pairs: Int) -> [Team?] {
+        let byes = min(pairs, pairs * 2 - teams.count)
+        let singles = Set((0..<byes).map { $0 * pairs / byes })
+        var entrants = teams.makeIterator()
+        return (0..<pairs).flatMap { index -> [Team?] in
+            [entrants.next(), singles.contains(index) ? nil : entrants.next()]
         }
-        while slots.count < 16 { slots.append(nil) }
-        return Array(slots.prefix(16))
     }
 }
 
-private enum TournamentRound: String {
+enum TournamentRound: String {
     case roundOf32, roundOf32Right, roundOf16, roundOf16Right, quarterFinals, quarterFinalsRight, semiFinals, semiFinalsRight, final
 }
 
-private struct TournamentMatch: Equatable {
+struct TournamentMatch: Equatable {
     var home: Team?
     var away: Team?
 
     var winner: Team?
     var result: MatchSimulationResult?
 
-    var isPlayable: Bool {
-        home != nil && away != nil
-    }
+    var isPlayable: Bool { home != nil && away != nil }
+    var available: Bool { isPlayable && winner == nil && result == nil }
 }
 
-private struct MatchSimulationContext: Identifiable {
+struct MatchSimulationContext: Identifiable {
     let id = UUID()
     let round: TournamentRound
     let matchIndex: Int
@@ -3712,6 +3696,7 @@ struct MatchSimulationResult: Equatable {
     let decidedByPenalties: Bool
     let goalEvents: [MatchGoalEvent]
     let chanceEvents: [MatchChanceEvent]
+    var penalties: PenaltyScore?
 }
 
 struct MatchGoalEvent: Equatable, Identifiable {
@@ -3747,7 +3732,7 @@ enum MatchChanceOutcome: Equatable {
     }
 }
 
-private struct TournamentBracket: Equatable {
+struct TournamentBracket: Equatable {
     var roundOf32: [TournamentMatch]
     var roundOf32Right: [TournamentMatch]
     var roundOf16: [TournamentMatch]
@@ -3831,253 +3816,104 @@ private struct TournamentBracket: Equatable {
         }
     }
 
+    var rounds: [(round: TournamentRound, matches: [TournamentMatch])] {
+        [
+            (.roundOf32, roundOf32), (.roundOf32Right, roundOf32Right),
+            (.roundOf16, roundOf16), (.roundOf16Right, roundOf16Right),
+            (.quarterFinals, quarterFinals), (.quarterFinalsRight, quarterFinalsRight),
+            (.semiFinals, semiFinals), (.semiFinalsRight, semiFinalsRight),
+            (.final, [final])
+        ]
+    }
+
+    private func fixture(in round: TournamentRound, at index: Int) -> TournamentMatch? {
+        guard let matches = rounds.first(where: { $0.round == round })?.matches,
+              matches.indices.contains(index) else { return nil }
+        return matches[index]
+    }
+
     mutating func advance(round: TournamentRound, matchIndex: Int, slot: MatchSide) {
-        switch round {
-        case .roundOf32:
-            guard let winner = selectedTeam(in: roundOf32[matchIndex], slot: slot) else { return }
-            roundOf32[matchIndex].winner = winner
-            roundOf32[matchIndex].result = nil
-            setRoundOf16Winner(winner, sourceIndex: matchIndex, rightSide: false)
-        case .roundOf32Right:
-            guard let winner = selectedTeam(in: roundOf32Right[matchIndex], slot: slot) else { return }
-            roundOf32Right[matchIndex].winner = winner
-            roundOf32Right[matchIndex].result = nil
-            setRoundOf16Winner(winner, sourceIndex: matchIndex, rightSide: true)
-        case .roundOf16:
-            guard let winner = selectedTeam(in: roundOf16[matchIndex], slot: slot) else { return }
-            roundOf16[matchIndex].winner = winner
-            roundOf16[matchIndex].result = nil
-            setQuarterWinner(winner, sourceIndex: matchIndex, rightSide: false)
-        case .roundOf16Right:
-            guard let winner = selectedTeam(in: roundOf16Right[matchIndex], slot: slot) else { return }
-            roundOf16Right[matchIndex].winner = winner
-            roundOf16Right[matchIndex].result = nil
-            setQuarterWinner(winner, sourceIndex: matchIndex, rightSide: true)
-        case .quarterFinals:
-            guard let winner = selectedTeam(in: quarterFinals[matchIndex], slot: slot) else { return }
-            quarterFinals[matchIndex].winner = winner
-            quarterFinals[matchIndex].result = nil
-            setSemiWinner(winner, sourceIndex: matchIndex, rightSide: false)
-        case .quarterFinalsRight:
-            guard let winner = selectedTeam(in: quarterFinalsRight[matchIndex], slot: slot) else { return }
-            quarterFinalsRight[matchIndex].winner = winner
-            quarterFinalsRight[matchIndex].result = nil
-            setSemiWinner(winner, sourceIndex: matchIndex, rightSide: true)
-        case .semiFinals:
-            guard let winner = selectedTeam(in: semiFinals[matchIndex], slot: slot) else { return }
-            semiFinals[matchIndex].winner = winner
-            semiFinals[matchIndex].result = nil
-            final.home = winner
-            final.winner = nil
-            final.result = nil
-            champion = nil
-        case .semiFinalsRight:
-            guard let winner = selectedTeam(in: semiFinalsRight[matchIndex], slot: slot) else { return }
-            semiFinalsRight[matchIndex].winner = winner
-            semiFinalsRight[matchIndex].result = nil
-            final.away = winner
-            final.winner = nil
-            final.result = nil
-            champion = nil
-        case .final:
-            guard let winner = selectedTeam(in: final, slot: slot) else { return }
-            final.winner = winner
-            final.result = nil
-            champion = winner
-        }
+        guard var match = fixture(in: round, at: matchIndex), match.isPlayable,
+              let winner = slot == .home ? match.home : match.away, winner != match.winner else { return }
+        match.winner = winner
+        match.result = nil
+        store(match, in: round, at: matchIndex)
     }
 
     mutating func applySimulation(context: MatchSimulationContext, result: MatchSimulationResult) {
-        switch context.round {
+        guard var match = fixture(in: context.round, at: context.matchIndex),
+              match == context.match, match.available,
+              match.home == result.winner || match.away == result.winner else { return }
+        match.winner = result.winner
+        match.result = result
+        store(match, in: context.round, at: context.matchIndex)
+    }
+
+    /// An earlier choice affects just one entrant in the next round. Never
+    /// clear a neighbouring winner when the player finishes games out of order.
+    private mutating func store(_ match: TournamentMatch, in round: TournamentRound, at index: Int) {
+        let next: TournamentRound
+        switch round {
         case .roundOf32:
-            guard roundOf32.indices.contains(context.matchIndex) else { return }
-            roundOf32[context.matchIndex].winner = result.winner
-            roundOf32[context.matchIndex].result = result
-            setRoundOf16Winner(result.winner, sourceIndex: context.matchIndex, rightSide: false)
+            roundOf32[index] = match
+            next = .roundOf16
         case .roundOf32Right:
-            guard roundOf32Right.indices.contains(context.matchIndex) else { return }
-            roundOf32Right[context.matchIndex].winner = result.winner
-            roundOf32Right[context.matchIndex].result = result
-            setRoundOf16Winner(result.winner, sourceIndex: context.matchIndex, rightSide: true)
+            roundOf32Right[index] = match
+            next = .roundOf16Right
         case .roundOf16:
-            guard roundOf16.indices.contains(context.matchIndex) else { return }
-            roundOf16[context.matchIndex].winner = result.winner
-            roundOf16[context.matchIndex].result = result
-            setQuarterWinner(result.winner, sourceIndex: context.matchIndex, rightSide: false)
+            roundOf16[index] = match
+            next = .quarterFinals
         case .roundOf16Right:
-            guard roundOf16Right.indices.contains(context.matchIndex) else { return }
-            roundOf16Right[context.matchIndex].winner = result.winner
-            roundOf16Right[context.matchIndex].result = result
-            setQuarterWinner(result.winner, sourceIndex: context.matchIndex, rightSide: true)
+            roundOf16Right[index] = match
+            next = .quarterFinalsRight
         case .quarterFinals:
-            guard quarterFinals.indices.contains(context.matchIndex) else { return }
-            quarterFinals[context.matchIndex].winner = result.winner
-            quarterFinals[context.matchIndex].result = result
-            setSemiWinner(result.winner, sourceIndex: context.matchIndex, rightSide: false)
+            quarterFinals[index] = match
+            next = .semiFinals
         case .quarterFinalsRight:
-            guard quarterFinalsRight.indices.contains(context.matchIndex) else { return }
-            quarterFinalsRight[context.matchIndex].winner = result.winner
-            quarterFinalsRight[context.matchIndex].result = result
-            setSemiWinner(result.winner, sourceIndex: context.matchIndex, rightSide: true)
+            quarterFinalsRight[index] = match
+            next = .semiFinalsRight
         case .semiFinals:
-            guard semiFinals.indices.contains(context.matchIndex) else { return }
-            semiFinals[context.matchIndex].winner = result.winner
-            semiFinals[context.matchIndex].result = result
-            final.home = result.winner
-            final.winner = nil
-            final.result = nil
-            champion = nil
+            semiFinals[index] = match
+            next = .final
         case .semiFinalsRight:
-            guard semiFinalsRight.indices.contains(context.matchIndex) else { return }
-            semiFinalsRight[context.matchIndex].winner = result.winner
-            semiFinalsRight[context.matchIndex].result = result
-            final.away = result.winner
-            final.winner = nil
-            final.result = nil
-            champion = nil
+            semiFinalsRight[index] = match
+            next = .final
         case .final:
-            final.winner = result.winner
-            final.result = result
-            champion = result.winner
+            final = match
+            champion = match.winner
+            return
         }
+        let target = index / 2
+        guard var downstream = fixture(in: next, at: target) else { return }
+        let feedsHome = round != .semiFinalsRight && index.isMultiple(of: 2)
+        if feedsHome {
+            guard downstream.home != match.winner else { return }
+            downstream.home = match.winner
+        } else {
+            guard downstream.away != match.winner else { return }
+            downstream.away = match.winner
+        }
+        downstream.winner = nil
+        downstream.result = nil
+        store(downstream, in: next, at: target)
     }
 
     func isRecommended(round: TournamentRound, matchIndex: Int) -> Bool {
-        guard let first = firstPlayableMatchWithoutResult() else { return false }
-        return first.round == round && first.matchIndex == matchIndex
-    }
-
-    private func firstPlayableMatchWithoutResult() -> (round: TournamentRound, matchIndex: Int)? {
-        let groups: [(TournamentRound, [TournamentMatch])] = [
-            (.roundOf32, roundOf32),
-            (.roundOf32Right, roundOf32Right),
-            (.roundOf16, roundOf16),
-            (.roundOf16Right, roundOf16Right),
-            (.quarterFinals, quarterFinals),
-            (.quarterFinalsRight, quarterFinalsRight),
-            (.semiFinals, semiFinals),
-            (.semiFinalsRight, semiFinalsRight),
-            (.final, [final])
-        ]
-        for group in groups {
-            if let index = group.1.firstIndex(where: { $0.isPlayable && $0.result == nil }) {
-                return (group.0, index)
+        for group in rounds {
+            if let index = group.matches.firstIndex(where: { $0.available }) {
+                return group.round == round && index == matchIndex
             }
         }
-        return nil
-    }
-
-    private mutating func setRoundOf16Winner(_ winner: Team, sourceIndex: Int, rightSide: Bool) {
-        let targetIndex = sourceIndex / 2
-        let isHome = sourceIndex % 2 == 0
-        if rightSide {
-            if isHome { roundOf16Right[targetIndex].home = winner } else { roundOf16Right[targetIndex].away = winner }
-            roundOf16Right[targetIndex].winner = nil
-            roundOf16Right[targetIndex].result = nil
-        } else {
-            if isHome { roundOf16[targetIndex].home = winner } else { roundOf16[targetIndex].away = winner }
-            roundOf16[targetIndex].winner = nil
-            roundOf16[targetIndex].result = nil
-        }
-        clearFromRoundOf32Change(rightSide: rightSide)
-    }
-
-    private mutating func setQuarterWinner(_ winner: Team, sourceIndex: Int, rightSide: Bool) {
-        let targetIndex = sourceIndex / 2
-        let isHome = sourceIndex % 2 == 0
-        if rightSide {
-            if isHome { quarterFinalsRight[targetIndex].home = winner } else { quarterFinalsRight[targetIndex].away = winner }
-            quarterFinalsRight[targetIndex].winner = nil
-            quarterFinalsRight[targetIndex].result = nil
-        } else {
-            if isHome { quarterFinals[targetIndex].home = winner } else { quarterFinals[targetIndex].away = winner }
-            quarterFinals[targetIndex].winner = nil
-            quarterFinals[targetIndex].result = nil
-        }
-        clearFromQuarterChange(rightSide: rightSide)
-    }
-
-    private mutating func setSemiWinner(_ winner: Team, sourceIndex: Int, rightSide: Bool) {
-        let isHome = sourceIndex == 0
-        if rightSide {
-            if isHome { semiFinalsRight[0].home = winner } else { semiFinalsRight[0].away = winner }
-            semiFinalsRight[0].winner = nil
-            semiFinalsRight[0].result = nil
-            final.away = nil
-        } else {
-            if isHome { semiFinals[0].home = winner } else { semiFinals[0].away = winner }
-            semiFinals[0].winner = nil
-            semiFinals[0].result = nil
-            final.home = nil
-        }
-        final = TournamentMatch(home: final.home, away: final.away, winner: nil)
-        champion = nil
-    }
-
-    private mutating func clearFromQuarterChange(rightSide: Bool) {
-        if rightSide {
-            semiFinalsRight = Array(repeating: TournamentMatch(), count: 1)
-            final.away = nil
-        } else {
-            semiFinals = Array(repeating: TournamentMatch(), count: 1)
-            final.home = nil
-        }
-        final.winner = nil
-        final.result = nil
-        champion = nil
-    }
-
-    private mutating func clearFromRoundOf32Change(rightSide: Bool) {
-        if rightSide {
-            quarterFinalsRight = Array(repeating: TournamentMatch(), count: 2)
-            semiFinalsRight = Array(repeating: TournamentMatch(), count: 1)
-            final.away = nil
-        } else {
-            quarterFinals = Array(repeating: TournamentMatch(), count: 2)
-            semiFinals = Array(repeating: TournamentMatch(), count: 1)
-            final.home = nil
-        }
-        final.winner = nil
-        final.result = nil
-        champion = nil
-    }
-
-    private func selectedTeam(in match: TournamentMatch, slot: MatchSide) -> Team? {
-        switch slot {
-        case .home: return match.home
-        case .away: return match.away
-        }
+        return false
     }
 
     private mutating func autoAdvanceByes() {
-        if usesRoundOf32 {
-            autoAdvanceByes(in: roundOf32, round: .roundOf32)
-            autoAdvanceByes(in: roundOf32Right, round: .roundOf32Right)
-            return
-        }
-
-        for index in roundOf16.indices {
-            if roundOf16[index].home != nil && roundOf16[index].away == nil {
-                advance(round: .roundOf16, matchIndex: index, slot: .home)
-            } else if roundOf16[index].home == nil && roundOf16[index].away != nil {
-                advance(round: .roundOf16, matchIndex: index, slot: .away)
-            }
-        }
-        for index in roundOf16Right.indices {
-            if roundOf16Right[index].home != nil && roundOf16Right[index].away == nil {
-                advance(round: .roundOf16Right, matchIndex: index, slot: .home)
-            } else if roundOf16Right[index].home == nil && roundOf16Right[index].away != nil {
-                advance(round: .roundOf16Right, matchIndex: index, slot: .away)
-            }
-        }
-    }
-
-    private mutating func autoAdvanceByes(in matches: [TournamentMatch], round: TournamentRound) {
-        for index in matches.indices {
-            if matches[index].home != nil && matches[index].away == nil {
-                advance(round: round, matchIndex: index, slot: .home)
-            } else if matches[index].home == nil && matches[index].away != nil {
-                advance(round: round, matchIndex: index, slot: .away)
+        let opening: [TournamentRound] = usesRoundOf32 ? [.roundOf32, .roundOf32Right] : [.roundOf16, .roundOf16Right]
+        for (round, matches) in rounds where opening.contains(round) {
+            for (index, var match) in matches.enumerated() where !match.isPlayable {
+                guard let entrant = match.home ?? match.away else { continue }
+                match.winner = entrant
+                store(match, in: round, at: index)
             }
         }
     }
@@ -4110,7 +3946,7 @@ private enum WCCover: Identifiable {
 }
 
 private enum WCSection: String, CaseIterable {
-    case groups = "ZONAS"
+    case groups = "GRUPOS"
     case knockout = "LLAVES"
 }
 
@@ -4135,7 +3971,16 @@ private struct WorldCupTournamentBoard: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            WCSectionToggle(section: $section)
+            HStack(spacing: 16) {
+                WCSectionToggle(section: $section)
+                Spacer()
+                let finished = scores.values.filter(\.isComplete).count
+                Label("\(finished) DE 104 PARTIDOS", systemImage: "checkmark.circle.fill")
+                    .font(Stadium.type(15)).foregroundStyle(Stadium.ice)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(finished) DE 104 PARTIDOS")
+                    .accessibilityIdentifier("wc.progress")
+            }
 
             ScrollView {
                 if section == .groups {
@@ -4158,12 +4003,6 @@ private struct WorldCupTournamentBoard: View {
                 }
             }
         }
-        .padding(16)
-        .background(Color.white.opacity(0.06))
-        .cornerRadius(24)
-        .overlay(
-            RoundedRectangle(cornerRadius: 24).stroke(Color.white.opacity(0.12), lineWidth: 1)
-        )
     }
 
     private var knockoutView: some View {
@@ -4172,7 +4011,7 @@ private struct WorldCupTournamentBoard: View {
         return VStack(spacing: 18) {
             if let message = bracket.message {
                 Text(message)
-                    .font(.custom("Nunito-Black", size: 15))
+                    .font(Stadium.type(15))
                     .foregroundColor(Color(hex: "#FFC93C"))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
@@ -4251,11 +4090,14 @@ private struct WCBracketBoardView: View {
                 )
 
                 WCFinalConnectorLine(side: .left)
-                    .frame(width: 38, height: 620)
+                    .frame(width: 38, height: WCTreeGrid.height(mode))
+                    .padding(.top, WCTreeGrid.heading)
 
                 WCBracketCenterView(
                     finalMatch: match(number: 104),
                     score: score(number: 104),
+                    bronze: match(number: 103),
+                    bronzeScore: score(number: 103),
                     champion: champion,
                     mode: mode,
                     crestSize: crestSize,
@@ -4264,7 +4106,8 @@ private struct WCBracketBoardView: View {
                 )
 
                 WCFinalConnectorLine(side: .right)
-                    .frame(width: 38, height: 620)
+                    .frame(width: 38, height: WCTreeGrid.height(mode))
+                    .padding(.top, WCTreeGrid.heading)
 
                 WCBracketWingView(
                     side: .right,
@@ -4283,7 +4126,7 @@ private struct WCBracketBoardView: View {
             }
             .padding(22)
         }
-        .frame(minWidth: minWidth, minHeight: 780)
+        .frame(minWidth: minWidth, minHeight: 840)
     }
 
     private func column(_ title: String, _ numbers: [Int]) -> WCBracketColumnModel {
@@ -4310,6 +4153,23 @@ private struct WCBracketColumnModel: Identifiable {
     var id: String { "\(title)-\(matches.map(\.number))" }
 }
 
+/// Every round uses the same vertical grid, mirrored on the right wing.
+/// Manual mode needs two distinct 56 pt touch targets per match.
+private enum WCTreeGrid {
+    static let heading: CGFloat = 40
+    static func height(_ mode: TournamentPlayMode) -> CGFloat {
+        mode == .manual ? 8 * 166 : 8 * 100
+    }
+    static func card(_ mode: TournamentPlayMode, compact: Bool) -> CGFloat {
+        switch (mode, compact) {
+        case (.manual, true): 156
+        case (.manual, false): 200
+        case (.simulated, true): 90
+        case (.simulated, false): 146
+        }
+    }
+}
+
 private struct WCBracketWingView: View {
     let side: WCBracketSide
     let columns: [WCBracketColumnModel]
@@ -4333,8 +4193,10 @@ private struct WCBracketWingView: View {
 
                 if index < columns.count - 1 {
                     let nextCount = columns[index + 1].matches.count
-                    WCBracketConnectorColumn(side: side, groups: max(nextCount, 1))
-                        .frame(width: 34, height: 650)
+                    let groups = min(column.matches.count, nextCount)
+                    WCBracketConnectorColumn(side: side, groups: groups)
+                        .frame(width: 34, height: WCTreeGrid.height(mode))
+                        .padding(.top, WCTreeGrid.heading)
                 }
             }
         }
@@ -4358,46 +4220,32 @@ private struct WCBracketRoundColumn: View {
         }
     }
 
-    private var cardHeight: CGFloat {
-        switch column.matches.count {
-        case 0...1: return 128
-        case 2: return 108
-        case 3...4: return 92
-        default: return 74
-        }
-    }
-
-    private var cardSpacing: CGFloat {
-        switch column.matches.count {
-        case 0...1: return 0
-        case 2: return 176
-        case 3...4: return 58
-        default: return 10
-        }
-    }
-
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             Text(column.title)
-                .font(.custom("Nunito-Black", size: 13))
+                .font(Stadium.type(13))
                 .foregroundColor(Color(hex: "#D8BF72"))
                 .tracking(1.6)
+                .lineLimit(1)
+                .frame(width: cardWidth, height: WCTreeGrid.heading)
 
-            VStack(spacing: cardSpacing) {
+            let compact = column.matches.count > 4
+            let spacing = WCTreeGrid.height(mode) / CGFloat(max(1, column.matches.count))
+            VStack(spacing: 0) {
                 ForEach(column.matches) { match in
                     WCBracketMatchCard(
                         match: match,
                         score: scores[match.id],
                         mode: mode,
                         crestSize: crestSize,
-                        compact: column.matches.count > 4,
+                        compact: compact,
                         onPlay: onPlay,
                         onManualPick: onManualPick
                     )
-                    .frame(width: cardWidth, height: cardHeight)
+                    .frame(width: cardWidth, height: WCTreeGrid.card(mode, compact: compact))
+                    .frame(height: spacing)
                 }
             }
-            .frame(height: 660)
         }
     }
 }
@@ -4413,8 +4261,9 @@ private struct WCBracketConnectorColumn: View {
             let color = Color(hex: "#C8A95A").opacity(0.7)
 
             for index in 0..<groups {
-                let yTop = CGFloat(index * 2 + 1) / CGFloat(inputCount + 1) * size.height
-                let yBottom = CGFloat(index * 2 + 2) / CGFloat(inputCount + 1) * size.height
+                let step = size.height / CGFloat(inputCount)
+                let yTop = (CGFloat(index * 2) + 0.5) * step
+                let yBottom = yTop + step
                 let yMid = (yTop + yBottom) / 2
                 let branchX = side == .left ? size.width * 0.58 : size.width * 0.42
                 let startX = side == .left ? 0 : size.width
@@ -4462,18 +4311,21 @@ private struct WCFinalConnectorLine: View {
 private struct WCBracketCenterView: View {
     let finalMatch: KnockoutFixtureMatch?
     let score: FixtureScore?
+    let bronze: KnockoutFixtureMatch?
+    let bronzeScore: FixtureScore?
     let champion: FixtureTeam?
     let mode: TournamentPlayMode
     let crestSize: CGFloat
     let onPlay: (WorldCupSimContext) -> Void
     let onManualPick: (String, MatchSide) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var pulse = false
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 11) {
             Text(champion == nil ? "CAMINO AL CAMPEÓN" : "GRAN CAMPEÓN")
-                .font(.custom("Nunito-Black", size: 15))
+                .font(Stadium.type(15))
                 .foregroundColor(Color(hex: "#F3D582"))
                 .tracking(2)
                 .padding(.horizontal, 20)
@@ -4484,32 +4336,28 @@ private struct WCBracketCenterView: View {
             ZStack {
                 Circle()
                     .fill(Color(hex: "#FFC93C").opacity(pulse ? 0.22 : 0.09))
-                    .frame(width: 268, height: 268)
+                    .frame(width: 186, height: 186)
                     .blur(radius: 26)
                 Image("WorldCupTrophy")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 188, height: 280)
+                    .frame(width: 148, height: champion == nil ? 208 : 139)
                     .shadow(color: Color(hex: "#FFC93C").opacity(pulse ? 0.82 : 0.42), radius: pulse ? 30 : 14, x: 0, y: 10)
                     .scaleEffect(pulse ? 1.03 : 0.98)
             }
-            .frame(width: 300, height: 300)
+            .frame(width: 300, height: champion == nil ? 214 : 145)
 
             if let champion {
-                VStack(spacing: 6) {
-                    FootballBadge(crest: worldCupTeam(for: champion).crest, size: 56, flag: champion.flag)
+                HStack(spacing: 12) {
+                    FootballBadge(crest: worldCupTeam(for: champion).crest, size: 46, flag: champion.flag)
                     Text(champion.name.uppercased())
-                        .font(.custom("Nunito-Black", size: 20))
+                        .font(Stadium.type(20))
                         .foregroundColor(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.56)
-                    Text("LEVANTA LA COPA")
-                        .font(.custom("Nunito-Black", size: 11))
-                        .foregroundColor(Color(hex: "#F3D582"))
-                        .tracking(1.3)
                 }
                 .padding(.horizontal, 20)
-                .padding(.vertical, 14)
+                .padding(.vertical, 9)
                 .frame(width: 280)
                 .background(Color.white.opacity(0.08))
                 .cornerRadius(22)
@@ -4517,7 +4365,7 @@ private struct WCBracketCenterView: View {
             }
 
             Text("FINAL")
-                .font(.custom("Nunito-Black", size: 18))
+                .font(Stadium.type(18))
                 .foregroundColor(Color(hex: "#F3D582"))
                 .tracking(2.5)
 
@@ -4531,15 +4379,34 @@ private struct WCBracketCenterView: View {
                     onPlay: onPlay,
                     onManualPick: onManualPick
                 )
-                .frame(width: 286, height: 132)
+                .frame(width: 286, height: WCTreeGrid.card(mode, compact: false))
+            }
+            if let bronze {
+                Text("TERCER PUESTO")
+                    .font(Stadium.type(15)).foregroundStyle(Stadium.ice).tracking(1.4)
+                    .padding(.top, 7)
+                WCBracketMatchCard(
+                    match: bronze, score: bronzeScore, mode: mode, crestSize: crestSize,
+                    compact: false, onPlay: onPlay, onManualPick: onManualPick
+                )
+                .frame(width: 286, height: WCTreeGrid.card(mode, compact: false))
             }
         }
-        .frame(width: 330, height: 700)
+        .frame(width: 330, height: mode == .manual ? 820 : 700)
         .onAppear {
+            guard !reduced else { return }
             withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true)) {
                 pulse = true
             }
         }
+    }
+}
+
+/// A completed score is still important information. PlainButtonStyle
+/// applies a second opacity reduction to disabled rows, including the score.
+private struct FixtureButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.78 : 1)
     }
 }
 
@@ -4575,7 +4442,8 @@ private struct WCBracketMatchCard: View {
             } label: {
                 cardContent(allowsManualPick: false)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(FixtureButtonStyle())
+            .accessibilityIdentifier("wc.knockout.\(match.id)")
             .disabled(!ready || played)
         } else {
             cardContent(allowsManualPick: true)
@@ -4585,15 +4453,15 @@ private struct WCBracketMatchCard: View {
     private func cardContent(allowsManualPick: Bool) -> some View {
         VStack(alignment: .leading, spacing: compact ? 4 : 8) {
             HStack(spacing: 6) {
-                Text(played ? "RESUELTO" : ready ? "PRÓXIMO" : "A DEFINIR")
-                    .font(.custom("Nunito-Black", size: compact ? 8 : 10))
-                    .foregroundColor(played ? Color(hex: "#7DDB8B") : ready ? Color(hex: "#6BCBFF") : .white.opacity(0.45))
+                Text(score?.penalties?.display ?? (played ? "FINAL" : ready ? (allowsManualPick ? "ELEGÍ" : "JUGAR") : "A DEFINIR"))
+                    .font(Stadium.type(compact ? 10 : 12))
+                    .foregroundColor(played ? Stadium.lime : ready ? Stadium.ice : .white.opacity(0.45))
                     .padding(.horizontal, compact ? 7 : 9)
                     .frame(height: compact ? 18 : 22)
                     .background(Capsule().fill(Color.white.opacity(0.08)))
                 Spacer(minLength: 0)
                 Text("M\(match.number)")
-                    .font(.custom("Nunito-Black", size: compact ? 8 : 10))
+                    .font(Stadium.type(compact ? 10 : 12))
                     .foregroundColor(Color(hex: "#D8BF72").opacity(0.82))
             }
 
@@ -4606,8 +4474,8 @@ private struct WCBracketMatchCard: View {
                 Rectangle()
                     .fill(Color.white.opacity(0.1))
                     .frame(height: 1)
-                Text("\(match.schedule.argentinaText) · \(match.venue)")
-                    .font(.custom("Nunito-Bold", size: 10))
+                Text("\(match.schedule.argentinaText) · \(match.venue.uppercased())")
+                    .font(Stadium.type(10, .bold))
                     .foregroundColor(.white.opacity(0.48))
                     .lineLimit(1)
             }
@@ -4635,6 +4503,7 @@ private struct WCBracketMatchCard: View {
                 teamLineContent(team, goals: goals, winner: winner)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("wc.manual.\(match.id).\(side == .home ? "home" : "away")")
             .disabled(!ready)
         } else {
             teamLineContent(team, goals: goals, winner: winner)
@@ -4646,8 +4515,8 @@ private struct WCBracketMatchCard: View {
             if let team {
                 WCMark(team: team, size: compact ? crestSize * 0.58 : crestSize * 0.7)
                 Text(team.short)
-                    .font(.custom("Nunito-Black", size: compact ? 10 : 12))
-                    .foregroundColor(winner ? Color(hex: "#7DDB8B") : .white.opacity(ready ? 0.9 : 0.45))
+                    .font(Stadium.type(compact ? 13 : 15))
+                    .foregroundColor(winner ? Stadium.lime : .white.opacity(ready ? 0.9 : 0.45))
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
             } else {
@@ -4655,7 +4524,7 @@ private struct WCBracketMatchCard: View {
                     .stroke(Color.white.opacity(0.2), lineWidth: 1.2)
                     .frame(width: compact ? 23 : 30, height: compact ? 18 : 22)
                 Text(placeholderText)
-                    .font(.custom("Nunito-Bold", size: compact ? 9 : 11))
+                    .font(Stadium.type(compact ? 9 : 11, .bold))
                     .foregroundColor(.white.opacity(0.4))
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
@@ -4666,18 +4535,18 @@ private struct WCBracketMatchCard: View {
                     Text("\(goals)")
                     if score?.isTied == true && winner {
                         Text("P")
-                            .font(.custom("Nunito-Black", size: compact ? 8 : 9))
+                            .font(Stadium.type(compact ? 8 : 9))
                             .foregroundColor(Color(hex: "#FFC93C"))
                     }
                 }
-                .font(.custom("Nunito-Black", size: compact ? 13 : 16))
+                .font(Stadium.type(compact ? 13 : 16))
                 .foregroundColor(.white)
                 .monospacedDigit()
             }
         }
         .padding(.horizontal, compact ? 6 : 8)
-        .frame(height: compact ? 22 : 30)
-        .background(winner ? Color(hex: "#7DDB8B").opacity(0.18) : Color.white.opacity(0.055))
+        .frame(height: mode == .manual ? 56 : compact ? 23 : 30)
+        .background(winner ? Stadium.lime.opacity(0.18) : Color.white.opacity(0.055))
         .cornerRadius(compact ? 8 : 10)
     }
 
@@ -4696,8 +4565,8 @@ private struct WCBracketMatchCard: View {
     }
 
     private var cardBorder: Color {
-        if played { return Color(hex: "#7DDB8B").opacity(0.54) }
-        if ready { return Color(hex: "#6BCBFF").opacity(0.36) }
+        if played { return Stadium.lime.opacity(0.54) }
+        if ready { return Stadium.ice.opacity(0.36) }
         return Color.white.opacity(0.12)
     }
 
@@ -4727,18 +4596,20 @@ private struct WCSectionToggle: View {
                     section = value
                 } label: {
                     Text(value.rawValue)
-                        .font(.custom("Nunito-Black", size: 15))
+                        .font(Stadium.type(15))
                         .foregroundColor(section == value ? Color(hex: "#263645") : .white.opacity(0.72))
                         .padding(.horizontal, 24)
-                        .frame(height: 44)
-                        .background(section == value ? Color.white : Color.clear)
+                        .frame(height: 56)
+                        .background(section == value ? Stadium.lime : Color.clear)
                         .cornerRadius(13)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier(value == .groups ? "wc.groups" : "wc.knockout")
+                .accessibilityAddTraits(section == value ? .isSelected : [])
             }
         }
         .padding(4)
-        .background(Color.white.opacity(0.1))
+        .background(Stadium.panel)
         .cornerRadius(16)
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.14), lineWidth: 1))
     }
@@ -4755,15 +4626,15 @@ private struct WCGroupCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("ZONA \(group.letter)")
-                    .font(.custom("Nunito-Black", size: 17))
-                    .foregroundColor(.white)
+            HStack(spacing: 7) {
+                Text("GRUPO \(group.letter)").font(Stadium.headline(24)).foregroundStyle(.white)
                 Spacer()
-                Text("\(standings.filter { $0.played == 3 }.count)/4")
-                    .font(.custom("Nunito-Black", size: 12))
-                    .foregroundColor(.white.opacity(0.5))
+                Text("PJ").frame(width: 24)
+                Text("DG").frame(width: 28)
+                Text("PTS").frame(width: 30)
             }
+            .font(Stadium.type(12)).foregroundStyle(Stadium.ice)
+            .padding(.horizontal, 6)
 
             VStack(spacing: 4) {
                 ForEach(Array(standings.enumerated()), id: \.element.team.id) { index, standing in
@@ -4771,7 +4642,11 @@ private struct WCGroupCard: View {
                 }
             }
 
-            Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+            HStack {
+                Text("PARTIDOS")
+                Rectangle().fill(Stadium.line).frame(height: 1)
+                Text("\(group.matches.filter { scores[$0.id]?.isComplete == true }.count)/\(group.matches.count)")
+            }.font(Stadium.type(13)).foregroundStyle(.white.opacity(0.72)).padding(.vertical, 3)
 
             VStack(spacing: 6) {
                 ForEach(group.matches) { match in
@@ -4789,10 +4664,9 @@ private struct WCGroupCard: View {
                 }
             }
         }
-        .padding(12)
-        .background(Color.white.opacity(0.05))
-        .cornerRadius(16)
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.1), lineWidth: 1))
+        .padding(16)
+        .background(Stadium.panel.opacity(0.83), in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Stadium.line))
     }
 }
 
@@ -4813,35 +4687,37 @@ private struct WCStandingRow: View {
     let crestSize: CGFloat
 
     private var posColor: Color {
-        index < 2 ? Color(hex: "#7DDB8B") : index == 2 ? Color(hex: "#FFC93C") : .white.opacity(0.4)
+        index < 2 ? Stadium.lime : index == 2 ? Color(hex: "#FFC93C") : .white.opacity(0.4)
     }
 
     var body: some View {
         HStack(spacing: 7) {
             Text("\(index + 1)")
-                .font(.custom("Nunito-Black", size: 11))
+                .font(Stadium.type(14))
                 .foregroundColor(posColor)
                 .frame(width: 13)
             WCMark(team: standing.team, size: crestSize)
-            Text(standing.team.short)
-                .font(.custom("Nunito-Black", size: 11))
+            Text(standing.team.displayName)
+                .font(Stadium.type(14))
                 .foregroundColor(.white)
-                .lineLimit(1)
+                .lineLimit(1).minimumScaleFactor(0.62)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            Text("\(standing.played)").font(Stadium.type(14, .bold)).foregroundColor(.white.opacity(0.85))
+                .frame(width: 24)
             Text(standing.goalDifferenceText)
-                .font(.custom("Nunito-Bold", size: 10))
+                .font(Stadium.type(14, .bold))
                 .foregroundColor(.white.opacity(0.55))
-                .frame(width: 26, alignment: .trailing)
+                .frame(width: 28)
             Text("\(standing.points)")
-                .font(.custom("Nunito-Black", size: 12))
+                .font(Stadium.type(16))
                 .foregroundColor(.white)
-                .frame(width: 20, alignment: .trailing)
+                .frame(width: 30)
         }
         .padding(.vertical, 3)
         .padding(.horizontal, 6)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(index < 2 ? Color(hex: "#7DDB8B").opacity(0.12) : Color.clear)
+                .fill(index < 2 ? Stadium.lime.opacity(0.12) : Color.clear)
         )
     }
 }
@@ -4884,21 +4760,26 @@ private struct WCMatchCell: View {
             guard ready, !played, let context = makeContext() else { return }
             onPlay(context)
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 8) {
                 teamRow(home, goals: score?.home, winner: winnerSide == .home)
-                Text(played ? "-" : "VS")
-                    .font(.custom("Nunito-Black", size: 10))
-                    .foregroundColor(.white.opacity(0.45))
+                Text(played ? "–" : "VS")
+                    .font(Stadium.type(14)).foregroundStyle(.white.opacity(0.7))
                 teamRow(away, goals: score?.away, winner: winnerSide == .away)
+                Image(systemName: played ? "checkmark.circle.fill" : "play.circle.fill")
+                    .font(.system(size: 25, weight: .heavy))
+                    .foregroundStyle(played ? Stadium.ice : Stadium.lime)
             }
-            .padding(.vertical, 7)
-            .padding(.horizontal, 9)
-            .frame(maxWidth: .infinity)
-            .background(cellBackground)
-            .cornerRadius(11)
-            .overlay(RoundedRectangle(cornerRadius: 11).stroke(cellBorder, lineWidth: 1))
+            .padding(.horizontal, 13)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .background(cellBackground, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(cellBorder, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FixtureButtonStyle())
+        .accessibilityIdentifier("wc.match.\(matchId)")
+        .accessibilityLabel(played
+            ? "\(home?.short ?? "") \(score?.home ?? 0) – \(score?.away ?? 0) \(away?.short ?? "")"
+            : "\(home?.short ?? "") VS \(away?.short ?? "")")
+        .accessibilityHint(played ? "Partido terminado" : "Elegí jugar o simular")
         .disabled(!ready || played)
     }
 
@@ -4906,7 +4787,7 @@ private struct WCMatchCell: View {
         HStack(spacing: 5) {
             manualChip(home, side: .home, winner: winnerSide == .home)
             Text("-")
-                .font(.custom("Nunito-Black", size: 10))
+                .font(Stadium.type(14))
                 .foregroundColor(.white.opacity(0.4))
             manualChip(away, side: .away, winner: winnerSide == .away)
         }
@@ -4924,15 +4805,15 @@ private struct WCMatchCell: View {
         } label: {
             HStack(spacing: 5) {
                 if let team {
-                    WCMark(team: team, size: crestSize * 0.74)
+                    WCMark(team: team, size: crestSize * 0.94)
                     Text(team.short)
-                        .font(.custom("Nunito-Black", size: 10))
+                        .font(Stadium.type(14))
                         .foregroundColor(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
                 } else {
                     Text("POR DEFINIR")
-                        .font(.custom("Nunito-Bold", size: 9))
+                        .font(Stadium.type(9, .bold))
                         .foregroundColor(.white.opacity(0.4))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -4941,30 +4822,31 @@ private struct WCMatchCell: View {
             }
             .padding(.vertical, 6)
             .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity)
-            .background(winner ? Color(hex: "#7DDB8B").opacity(0.24) : Color.white.opacity(0.08))
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(winner ? Stadium.lime.opacity(0.24) : Color.white.opacity(0.08))
             .cornerRadius(9)
             .overlay(
                 RoundedRectangle(cornerRadius: 9)
-                    .stroke(winner ? Color(hex: "#7DDB8B") : Color.clear, lineWidth: 1.5)
+                    .stroke(winner ? Stadium.lime : Color.clear, lineWidth: 1.5)
             )
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("wc.manual.\(matchId).\(side == .home ? "home" : "away")")
         .disabled(!ready)
     }
 
     private func teamRow(_ team: FixtureTeam?, goals: Int?, winner: Bool) -> some View {
         HStack(spacing: 4) {
             if let team {
-                WCMark(team: team, size: crestSize * 0.74)
+                WCMark(team: team, size: crestSize * 0.94)
                 Text(team.short)
-                    .font(.custom("Nunito-Black", size: 9))
-                    .foregroundColor(winner ? Color(hex: "#7DDB8B") : .white)
+                    .font(Stadium.type(15))
+                    .foregroundColor(winner ? Stadium.lime : .white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                 if let goals {
                     Text("\(goals)")
-                        .font(.custom("Nunito-Black", size: 12))
+                        .font(Stadium.type(17))
                         .foregroundColor(.white)
                 }
             } else {
@@ -4972,7 +4854,7 @@ private struct WCMatchCell: View {
                     .stroke(Color.white.opacity(0.2), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                     .frame(width: crestSize * 0.66, height: crestSize * 0.66)
                 Text("?")
-                    .font(.custom("Nunito-Black", size: 9))
+                    .font(Stadium.type(15))
                     .foregroundColor(.white.opacity(0.4))
             }
             Spacer(minLength: 0)
@@ -4986,7 +4868,7 @@ private struct WCMatchCell: View {
     }
 
     private var cellBorder: Color {
-        if played { return Color(hex: "#7DDB8B").opacity(0.4) }
+        if played { return Stadium.lime.opacity(0.4) }
         return Color.white.opacity(ready ? 0.14 : 0.06)
     }
 
@@ -5028,7 +4910,7 @@ private struct WCChampionCover: View {
                     onClose()
                 } label: {
                     Text("CERRAR")
-                        .font(.custom("Nunito-Black", size: 20))
+                        .font(Stadium.type(20))
                         .foregroundColor(Color(hex: "#263645"))
                         .padding(.horizontal, 44)
                         .frame(height: 58)
@@ -5037,9 +4919,12 @@ private struct WCChampionCover: View {
                         .shadow(color: Color.black.opacity(0.28), radius: 12, x: 0, y: 8)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("worldCup.champion.close")
                 .padding(.bottom, 44)
             }
         }
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
     }
 }
 

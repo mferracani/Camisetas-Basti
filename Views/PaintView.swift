@@ -5,14 +5,15 @@ struct PaintView: View {
     let kit: String
     @Environment(\.dismiss) private var dismiss
     @StateObject private var engine = PaintEngine()
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var completed = false
     @State private var showConfetti = false
     @State private var showFicha = false
     @State private var showGhost = false
     @State private var ghostOffset: CGFloat = 0
 
-    private var kitData: Kit { kit == "away" ? team.away : team.home }
     private let threshold: Double = 0.85
-    private let brushSize: CGFloat = 44
+    private let brushSize: CGFloat = 63
     private let shirtAspectRatio: CGFloat = 280.0 / 240.0
 
     var body: some View {
@@ -21,69 +22,61 @@ struct PaintView: View {
             let currentShirtHeight = currentShirtSize * shirtAspectRatio
 
             ZStack {
-                Color(hex: "#FEF9E7").ignoresSafeArea()
+                Color.white.ignoresSafeArea()
 
                 VStack(spacing: 0) {
-                    HStack {
+                    HStack(spacing: 18) {
                         BackButton {
                             saveProgress()
                             dismiss()
                         }
-
-                        Spacer()
-
-                        VStack(spacing: 4) {
-                            GeometryReader { barGeo in
-                                ZStack(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .fill(Color(hex: "#E8E4DB"))
-                                        .frame(height: 24)
-
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .fill(progressGradient)
-                                        .frame(width: max(0, barGeo.size.width * CGFloat(engine.revealPct)), height: 24)
-                                        .animation(.easeOut(duration: 0.3), value: engine.revealPct)
-                                }
-                            }
-                            .frame(height: 24)
-                            .frame(maxWidth: min(geo.size.width * 0.4, 520))
-
-                            Text("\(Int(engine.revealPct * 100))%")
-                                .font(.custom("Nunito-Black", size: 16))
-                                .foregroundColor(Color(hex: "#7A4E1B"))
+                        FootballBadge(crest: team.crest, size: 52)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(team.name.uppercased()).font(Stadium.headline(24)).lineLimit(1).minimumScaleFactor(0.6)
+                            Text(kit == "home" ? "LOCAL" : "VISITANTE")
+                                .font(Stadium.type(14)).foregroundStyle(Stadium.lime)
                         }
-
                         Spacer()
-
-                        Button(action: {
+                        ProgressView(value: completed ? 1 : engine.revealPct)
+                            .progressViewStyle(.linear)
+                            .tint(Stadium.lime).scaleEffect(x: 1, y: 2.4)
+                            .frame(width: min(geo.size.width * 0.32, 410))
+                        Text("\(completed ? 100 : Int(engine.revealPct * 100))%")
+                            .font(Stadium.type(21)).monospacedDigit().frame(width: 66)
+                            .accessibilityIdentifier("paint.progress")
+                        Button {
                             SoundManager.shared.playTap()
                             engine.reset()
-                        }) {
-                            Text("🔄")
-                                .font(.system(size: 30))
-                                .frame(width: 64, height: 64)
-                                .background(Circle().fill(Color.white))
-                                .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
+                        } label: {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 25, weight: .bold))
+                                .frame(width: 58, height: 58)
+                                .background(Stadium.panel, in: Circle()).overlay(Circle().stroke(Stadium.line))
                         }
-                        .buttonStyle(PlainButtonStyle())
+                        .buttonStyle(.plain).disabled(completed)
+                        .accessibilityIdentifier("paint.reset").accessibilityLabel("Volver a empezar")
                     }
-                    .padding(.horizontal, 36)
-                    .padding(.top, 20)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 36).padding(.vertical, 17)
+                    .background(Stadium.ink.ignoresSafeArea(edges: .top))
 
                     ZStack {
                         ShirtView(team: team, kit: kit, size: currentShirtSize, mode: .gray)
 
                         ShirtView(team: team, kit: kit, size: currentShirtSize, mode: .color)
-                            .mask(
-                                PaintMaskView(engine: engine, size: currentShirtSize)
-                            )
+                            .mask {
+                                if completed { Color.white }
+                                else { PaintMaskView(engine: engine, size: currentShirtSize) }
+                            }
 
                         PaintCanvas(engine: engine, brushSize: brushSize)
                             .frame(width: currentShirtSize, height: currentShirtHeight)
                             .contentShape(Rectangle())
+                            .allowsHitTesting(!completed)
 
-                        if showGhost && engine.revealPct < threshold {
-                            Text("👆")
+                        if showGhost && engine.revealPct < 0.10 && !reduced {
+                            Image(systemName: "hand.point.up.left.fill").foregroundStyle(Stadium.ink)
+                                .allowsHitTesting(false)
                                 .font(.system(size: 56))
                                 .offset(x: ghostOffset, y: 40)
                                 .opacity(0.5)
@@ -92,9 +85,9 @@ struct PaintView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    Text("DESLIZÁ TU DEDO PARA PINTAR")
-                        .font(.custom("Nunito-Black", size: 22))
-                        .foregroundColor(Color(hex: "#7A4E1B").opacity(0.6))
+                    Text(completed ? "¡CAMISETA COMPLETA!" : "DESLIZÁ TU DEDO PARA PINTAR")
+                        .font(Stadium.type(22))
+                        .foregroundColor(Stadium.ink)
                         .padding(.bottom, 26)
                 }
 
@@ -102,15 +95,27 @@ struct PaintView: View {
                     .allowsHitTesting(false)
             }
         }
-        .onAppear {
+        .statusBarHidden()
+        .task {
             engine.setup(gridSize: ShirtGrid.size)
-            startGhostTimer()
+            guard !reduced else { return }
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            if engine.revealPct < 0.1 {
+                showGhost = true
+                ghostOffset = 60
+            }
+        }
+        .task(id: completed) {
+            guard completed else { return }
+            do { try await Task.sleep(for: .seconds(reduced ? 0.2 : 1.4)) } catch { return }
+            showFicha = true
         }
         .onChange(of: engine.revealPct) { newPct in
-            if newPct >= threshold && !showConfetti {
+            if newPct >= threshold && !completed {
                 completePainting()
             }
         }
+        .accessibilityHidden(showFicha)
         .fullScreenCover(isPresented: $showFicha) {
             FichaView(team: team, kit: kit) {
                 dismiss()
@@ -119,47 +124,26 @@ struct PaintView: View {
     }
 
     private func shirtSize(for size: CGSize) -> CGFloat {
-        min(max(size.height * 0.66, 440), 760)
-    }
-
-    private var progressGradient: LinearGradient {
-        LinearGradient(
-            colors: [Color(hex: "#FF7B3D"), Color(hex: "#FFC93C")],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
+        min(size.width * 0.78, (size.height - 166) / shirtAspectRatio, 760)
     }
 
     private func completePainting() {
-        showConfetti = true
+        completed = true
+        showConfetti = !reduced
         SoundManager.shared.playCelebrate()
         saveProgress()
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-            showFicha = true
-        }
     }
 
     private func saveProgress() {
         let progress = ShirtProgress(
             teamId: team.id,
             kit: kit,
-            revealed: Int(engine.revealPct * Double(ShirtGrid.size * ShirtGrid.size)),
+            revealed: completed ? ShirtGrid.size * ShirtGrid.size : Int(engine.revealPct * Double(ShirtGrid.size * ShirtGrid.size)),
             total: ShirtGrid.size * ShirtGrid.size
         )
         ProgressStore.shared.save(progress: progress)
     }
 
-    private func startGhostTimer() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-            if engine.revealPct < 0.1 {
-                showGhost = true
-                withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
-                    ghostOffset = 60
-                }
-            }
-        }
-    }
 }
 
 // MARK: - Paint Engine
@@ -301,12 +285,17 @@ struct PaintCanvas: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PaintCanvasView {
         let view = PaintCanvasView()
+        view.isAccessibilityElement = true
+        view.accessibilityLabel = "Lienzo de camiseta"
+        view.accessibilityIdentifier = "paint.canvas"
         view.engine = engine
         view.brushSize = brushSize
         return view
     }
 
-    func updateUIView(_ uiView: PaintCanvasView, context: Context) {}
+    func updateUIView(_ uiView: PaintCanvasView, context: Context) {
+        uiView.brushSize = brushSize
+    }
 }
 
 class PaintCanvasView: UIView {

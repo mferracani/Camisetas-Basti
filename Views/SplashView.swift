@@ -1,78 +1,48 @@
 import SwiftUI
 
 struct SplashView: View {
-    @State private var revealPct: Double = 0
-    @State private var isComplete = false
     let onComplete: () -> Void
+    @State private var ready = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    private let team = Team(id: "splash", name: "Basti", short: "CB",
+                            home: Kit(pattern: .stripesV, colors: ["#75AADB", "#FFFFFF"]),
+                            away: Kit(pattern: .solid, colors: ["#163549"]),
+                            crest: Crest(shape: .shield, text: "CB", colors: ["#D0FF52", "#0B2233"]))
 
     var body: some View {
         GeometryReader { geo in
-            ZStack {
-                Color(hex: "#FEF9E7").ignoresSafeArea()
-
-                HStack(spacing: 72) {
-                    ShirtView(
-                        team: Team(
-                            id: "splash",
-                            name: "",
-                            short: "",
-                            home: Kit(pattern: .stripesV, colors: ["#75AADB", "#FFFFFF"]),
-                            away: Kit(pattern: .solid, colors: ["#2C3E50"]),
-                            crest: Crest(shape: .round, text: "CB", colors: ["#FFC93C", "#3D2A1F"])
-                        ),
-                        kit: "home",
-                        size: min(geo.size.height * 0.48, 360),
-                        mode: .partial,
-                        revealPct: revealPct
-                    )
-                    .shadow(color: Color(hex: "#3D2A1F").opacity(0.14), radius: 24, x: 0, y: 18)
-
-                    VStack(alignment: .leading, spacing: 28) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("CAMISETAS")
-                                .font(.custom("Nunito-Black", size: min(geo.size.width * 0.06, 82)))
-                                .foregroundColor(Color(hex: "#3D2A1F"))
-
-                            Text("BASTI")
-                                .font(.custom("Nunito-Black", size: min(geo.size.width * 0.06, 82)))
-                                .foregroundColor(Color(hex: "#FF7B3D"))
-                        }
-                        .opacity(revealPct > 0.8 ? 1 : 0)
-                        .animation(.easeIn(duration: 0.5), value: revealPct)
-
-                        Text("TOCA PARA JUGAR")
-                            .font(.custom("Nunito-Black", size: 22))
-                            .foregroundColor(Color(hex: "#7A4E1B").opacity(0.6))
-                            .opacity(isComplete ? 1 : 0)
-                    }
-                }
-                .frame(maxWidth: 1100, maxHeight: .infinity)
-                .padding(.horizontal, 64)
-            }
-        }
-        .onAppear {
-            animateReveal()
-        }
-        .onTapGesture {
-            if isComplete {
+            let unit = min(1.24, geo.size.height / 790, geo.size.width / 1150)
+            Button {
+                SoundManager.shared.playTap()
                 onComplete()
-            }
-        }
-    }
-
-    private func animateReveal() {
-        let steps = 60
-        let duration = 1.5
-        let stepDuration = duration / Double(steps)
-
-        for i in 0...steps {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * stepDuration) {
-                revealPct = Double(i) / Double(steps)
-                if i == steps {
-                    isComplete = true
-                    SoundManager.shared.playCelebrate()
+            } label: {
+                HStack(spacing: 74 * unit) {
+                    ShirtView(team: team, kit: "home", size: 330 * unit, mode: .color, matchNumber: 10)
+                        .rotationEffect(.degrees(ready || reduced ? -9 : -14))
+                        .scaleEffect(ready || reduced ? 1 : 0.78)
+                        .shadow(color: .black.opacity(0.55), radius: 28, y: 22)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("CAMISETAS").tracking(5).font(Stadium.type(33 * unit))
+                            .padding(.leading, 9)
+                        Text("BASTI").font(Stadium.headline(159 * unit)).tracking(-4)
+                            .foregroundStyle(Stadium.lime).padding(.top, -16 * unit)
+                        Label("TOCÁ PARA JUGAR", systemImage: "hand.tap.fill")
+                            .font(Stadium.type(max(18, 22 * unit)))
+                            .frame(minHeight: 66 * unit).padding(.horizontal, 28 * unit)
+                            .foregroundStyle(Stadium.ink).background(Stadium.lime, in: Capsule())
+                            .padding(.top, 20 * unit)
+                    }.foregroundStyle(.white)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain).accessibilityLabel("Tocá para jugar").accessibilityIdentifier("splash.enter")
+            .background(StadiumBackdrop())
+        }
+        .statusBarHidden()
+        .onAppear {
+            withAnimation(reduced ? nil : .spring(response: 0.52, dampingFraction: 0.74)) { ready = true }
         }
     }
 }

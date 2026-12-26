@@ -12,7 +12,7 @@ struct WorldCupFixtureView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                Color(hex: "#FEF9E7").ignoresSafeArea()
+                Stadium.paper.ignoresSafeArea()
 
                 VStack(spacing: 18) {
                     header(width: geo.size.width)
@@ -31,6 +31,7 @@ struct WorldCupFixtureView: View {
                 .padding(.bottom, 18)
             }
         }
+        .statusBarHidden()
         .sheet(isPresented: $showingTeamEditor) {
             WorldCupTeamEditorSheet(
                 selectedTeamIds: $selectedRandomTeamIds,
@@ -52,19 +53,19 @@ struct WorldCupFixtureView: View {
             Spacer()
             VStack(spacing: 4) {
                 Text("FIXTURE MUNDIAL")
-                    .font(.custom("Nunito-Black", size: min(width * 0.036, 44)))
-                    .foregroundColor(Color(hex: "#3D2A1F"))
+                    .font(Stadium.headline(min(width * 0.036, 44)))
+                    .foregroundColor(Stadium.ink)
                 HStack(spacing: 6) {
                     if isRandomized {
                         Text("🎲")
                             .font(.system(size: 13))
                         Text("SORTEO ALEATORIO")
-                            .font(.custom("Nunito-Bold", size: 14))
-                            .foregroundColor(Color(hex: "#FF7B3D"))
+                            .font(Stadium.type(14, .bold))
+                            .foregroundColor(Color(hex: "#00615E"))
                     } else {
                         Text("MARCÁ RESULTADOS Y SE ARMA LA LLAVE")
-                            .font(.custom("Nunito-Bold", size: 14))
-                            .foregroundColor(Color(hex: "#A88C6A"))
+                            .font(Stadium.type(14, .bold))
+                            .foregroundColor(Stadium.panel.opacity(0.77))
                     }
                 }
             }
@@ -78,9 +79,9 @@ struct WorldCupFixtureView: View {
                         Image(systemName: "person.2.badge.gearshape.fill")
                             .font(.system(size: 16, weight: .bold))
                         Text("EQUIPOS")
-                            .font(.custom("Nunito-Black", size: 13))
+                            .font(Stadium.type(13))
                     }
-                    .foregroundColor(Color(hex: "#8B5E2B"))
+                    .foregroundColor(Stadium.panel)
                     .frame(height: 54)
                     .padding(.horizontal, 14)
                     .background(Capsule().fill(Color.white))
@@ -96,12 +97,12 @@ struct WorldCupFixtureView: View {
                         Image(systemName: "shuffle")
                             .font(.system(size: 17, weight: .bold))
                         Text(isRandomized ? "NUEVO SORTEO" : "ALEATORIO")
-                            .font(.custom("Nunito-Black", size: 13))
+                            .font(Stadium.type(13))
                     }
-                    .foregroundColor(isRandomized ? .white : Color(hex: "#8B5E2B"))
+                    .foregroundColor(isRandomized ? .white : Stadium.panel)
                     .frame(height: 54)
                     .padding(.horizontal, 16)
-                    .background(Capsule().fill(isRandomized ? Color(hex: "#FF7B3D") : Color.white))
+                    .background(Capsule().fill(isRandomized ? Color(hex: "#00615E") : Color.white))
                     .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
                 }
                 .buttonStyle(.plain)
@@ -112,7 +113,7 @@ struct WorldCupFixtureView: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(Color(hex: "#8B5E2B"))
+                        .foregroundColor(Stadium.panel)
                         .frame(width: 54, height: 54)
                         .background(Circle().fill(Color.white))
                         .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
@@ -163,8 +164,8 @@ struct WorldCupFixtureView: View {
         return VStack(spacing: 22) {
             if let message = bracket.message {
                 Text(message)
-                    .font(.custom("Nunito-Black", size: 18))
-                    .foregroundColor(Color(hex: "#8B5E2B"))
+                    .font(Stadium.type(18))
+                    .foregroundColor(Stadium.panel)
                     .frame(maxWidth: .infinity)
                     .padding(18)
                     .background(Color.white)
@@ -174,8 +175,8 @@ struct WorldCupFixtureView: View {
             ForEach(bracket.rounds) { round in
                 VStack(alignment: .leading, spacing: 12) {
                     Text(round.title)
-                        .font(.custom("Nunito-Black", size: 24))
-                        .foregroundColor(Color(hex: "#3D2A1F"))
+                        .font(Stadium.type(24))
+                        .foregroundColor(Stadium.ink)
 
                     LazyVGrid(columns: knockoutColumns(width: width, matchCount: round.matches.count), spacing: 12) {
                         ForEach(round.matches) { match in
@@ -217,12 +218,12 @@ private struct WorldCupFixturePicker: View {
                     selection = section
                 } label: {
                     Text(section.rawValue)
-                        .font(.custom("Nunito-Black", size: 16))
-                        .foregroundColor(selection == section ? .white : Color(hex: "#8B5E2B"))
+                        .font(Stadium.type(16))
+                        .foregroundColor(selection == section ? .white : Stadium.panel)
                         .frame(width: 148, height: 48)
                         .background(
                             RoundedRectangle(cornerRadius: 18)
-                                .fill(selection == section ? Color(hex: "#FF7B3D") : Color.white)
+                                .fill(selection == section ? Color(hex: "#00615E") : Color.white)
                         )
                 }
                 .buttonStyle(.plain)
@@ -240,12 +241,12 @@ private struct WorldCupGroupCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("GRUPO \(group.letter)")
-                    .font(.custom("Nunito-Black", size: 20))
-                    .foregroundColor(Color(hex: "#3D2A1F"))
+                    .font(Stadium.type(20))
+                    .foregroundColor(Stadium.ink)
                 Spacer()
                 Text("\(standings.filter { $0.played == 3 }.count)/4")
-                    .font(.custom("Nunito-Bold", size: 13))
-                    .foregroundColor(Color(hex: "#A88C6A"))
+                    .font(Stadium.type(13, .bold))
+                    .foregroundColor(Stadium.panel.opacity(0.77))
             }
 
             VStack(spacing: 7) {
@@ -277,8 +278,8 @@ private struct WorldCupGroupCard: View {
             Text("DG").frame(width: 30)
             Text("GF").frame(width: 30)
         }
-        .font(.custom("Nunito-Black", size: 10))
-        .foregroundColor(Color(hex: "#A88C6A"))
+        .font(Stadium.type(10))
+        .foregroundColor(Stadium.panel.opacity(0.77))
     }
 }
 
@@ -300,33 +301,33 @@ struct WorldCupTeamEditorSheet: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Color(hex: "#FEF9E7").ignoresSafeArea()
+                Stadium.paper.ignoresSafeArea()
 
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("EQUIPOS DEL SORTEO")
-                            .font(.custom("Nunito-Black", size: 32))
-                            .foregroundColor(Color(hex: "#3D2A1F"))
+                            .font(Stadium.type(32))
+                            .foregroundColor(Stadium.ink)
                         Text("ELEGÍ 48. LOS GRANDES QUEDAN FIJOS.")
-                            .font(.custom("Nunito-Bold", size: 14))
-                            .foregroundColor(Color(hex: "#A88C6A"))
+                            .font(Stadium.type(14, .bold))
+                            .foregroundColor(Stadium.panel.opacity(0.77))
                     }
 
                     HStack(spacing: 12) {
                         Text("\(selectedTeamIds.count)/48")
-                            .font(.custom("Nunito-Black", size: 24))
-                            .foregroundColor(selectedTeamIds.count == 48 ? Color(hex: "#22A06B") : Color(hex: "#FF7B3D"))
+                            .font(Stadium.type(24))
+                            .foregroundColor(selectedTeamIds.count == 48 ? Color(hex: "#22A06B") : Color(hex: "#00615E"))
                         Text(selectedTeamIds.count == 48 ? "LISTO PARA SORTEAR" : "SACÁ O AGREGÁ EQUIPOS")
-                            .font(.custom("Nunito-Black", size: 13))
-                            .foregroundColor(Color(hex: "#3D2A1F"))
+                            .font(Stadium.type(13))
+                            .foregroundColor(Stadium.ink)
                         Spacer()
                         Button {
                             SoundManager.shared.playTap()
                             selectedTeamIds = WorldCup2026Fixture.defaultRandomTeamIds
                         } label: {
                             Label("REALES 2026", systemImage: "arrow.counterclockwise")
-                                .font(.custom("Nunito-Black", size: 13))
-                                .foregroundColor(Color(hex: "#8B5E2B"))
+                                .font(Stadium.type(13))
+                                .foregroundColor(Stadium.panel)
                                 .padding(.horizontal, 14)
                                 .frame(height: 44)
                                 .background(Capsule().fill(Color.white))
@@ -358,7 +359,7 @@ struct WorldCupTeamEditorSheet: View {
                     Button("LISTO") {
                         dismiss()
                     }
-                    .font(.custom("Nunito-Black", size: 15))
+                    .font(Stadium.type(15))
                 }
             }
         }
@@ -396,11 +397,11 @@ private struct WorldCupTeamToggleCard: View {
                     .frame(width: 32)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(team.displayName)
-                        .font(.custom("Nunito-Black", size: 13))
-                        .foregroundColor(Color(hex: "#3D2A1F"))
+                        .font(Stadium.type(13))
+                        .foregroundColor(Stadium.ink)
                         .lineLimit(1)
                     Text(statusText)
-                        .font(.custom("Nunito-Black", size: 10))
+                        .font(Stadium.type(10))
                         .foregroundColor(statusColor)
                 }
                 Spacer(minLength: 6)
@@ -436,14 +437,14 @@ private struct WorldCupTeamToggleCard: View {
     }
 
     private var statusColor: Color {
-        if isLocked { return Color(hex: "#8B5E2B") }
+        if isLocked { return Stadium.panel }
         if isSelected { return Color(hex: "#22A06B") }
-        return canAdd ? Color(hex: "#FF7B3D") : Color(hex: "#B0AAA1")
+        return canAdd ? Color(hex: "#00615E") : Color(hex: "#65828F")
     }
 
     private var backgroundColor: Color {
-        if isLocked { return Color(hex: "#FFF4D8") }
-        if isSelected { return Color(hex: "#E9F9F1") }
+        if isLocked { return Color(hex: "#DCF3FF") }
+        if isSelected { return Color(hex: "#E1F7E8") }
         return Color.white
     }
 }
@@ -455,26 +456,26 @@ private struct WorldCupStandingRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Text("\(index + 1)")
-                .font(.custom("Nunito-Black", size: 12))
+                .font(Stadium.type(12))
                 .foregroundColor(Color(hex: index < 2 ? "#22A06B" : index == 2 ? "#F2A900" : "#B0AAA1"))
                 .frame(width: 20)
             FootballBadge(crest: worldCupTeam(for: standing.team).crest, size: 24, flag: standing.team.flag)
             Text(standing.team.displayName)
-                .font(.custom("Nunito-Bold", size: 12))
-                .foregroundColor(Color(hex: "#3D2A1F"))
+                .font(Stadium.type(12, .bold))
+                .foregroundColor(Stadium.ink)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text("\(standing.points)").frame(width: 36)
             Text(standing.goalDifferenceText).frame(width: 30)
             Text("\(standing.goalsFor)").frame(width: 30)
         }
-        .font(.custom("Nunito-Bold", size: 12))
-        .foregroundColor(Color(hex: "#3D2A1F"))
+        .font(Stadium.type(12, .bold))
+        .foregroundColor(Stadium.ink)
         .padding(.vertical, 6)
         .padding(.horizontal, 8)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(index < 2 ? Color(hex: "#E9F9F1") : index == 2 ? Color(hex: "#FFF4D8") : Color(hex: "#F7F4EC"))
+                .fill(index < 2 ? Color(hex: "#E1F7E8") : index == 2 ? Color(hex: "#DCF3FF") : Color(hex: "#EAF3F3"))
         )
     }
 }
@@ -491,14 +492,14 @@ private struct WorldCupScoreRow: View {
                 FixtureTeamLabel(team: match.home)
                 ScoreBox(value: homeBinding)
                 Text("-")
-                    .font(.custom("Nunito-Black", size: 16))
-                    .foregroundColor(Color(hex: "#A88C6A"))
+                    .font(Stadium.type(16))
+                    .foregroundColor(Stadium.panel.opacity(0.77))
                 ScoreBox(value: awayBinding)
                 FixtureTeamLabel(team: match.away, alignment: .trailing)
             }
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: "#FEF9E7")))
+        .background(RoundedRectangle(cornerRadius: 14).fill(Stadium.paper))
     }
 
     private var homeBinding: Binding<Int?> {
@@ -536,12 +537,12 @@ private struct WorldCupKnockoutMatchCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("M\(match.number)")
-                    .font(.custom("Nunito-Black", size: 13))
-                    .foregroundColor(Color(hex: "#FF7B3D"))
+                    .font(Stadium.type(13))
+                    .foregroundColor(Color(hex: "#00615E"))
                 Spacer()
                 Text(match.venue)
-                    .font(.custom("Nunito-Bold", size: 10))
-                    .foregroundColor(Color(hex: "#A88C6A"))
+                    .font(Stadium.type(10, .bold))
+                    .foregroundColor(Stadium.panel.opacity(0.77))
                     .lineLimit(1)
             }
 
@@ -557,18 +558,19 @@ private struct WorldCupKnockoutMatchCard: View {
             if let winner {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.up.forward.circle.fill")
-                    Text(match.isTied(scores: scores) ? "PASA \(winner.short) POR PENALES" : "PASA \(winner.short)")
+                    let action = match.number >= 103 ? "GANÓ" : "PASA"
+                    Text("\(action) \(winner.short)" + (match.isTied(scores: scores) ? " POR PENALES" : ""))
                 }
-                .font(.custom("Nunito-Black", size: 12))
+                .font(Stadium.type(12))
                 .foregroundColor(Color(hex: "#22A06B"))
             } else if match.home != nil && match.away != nil {
                 Text(match.isTied(scores: scores) ? "ELEGÍ QUIÉN GANÓ POR PENALES" : "CARGÁ UN GANADOR")
-                    .font(.custom("Nunito-Black", size: 11))
-                    .foregroundColor(Color(hex: "#A88C6A"))
+                    .font(Stadium.type(11))
+                    .foregroundColor(Stadium.panel.opacity(0.77))
             } else {
                 Text(match.placeholder)
-                    .font(.custom("Nunito-Bold", size: 11))
-                    .foregroundColor(Color(hex: "#B0AAA1"))
+                    .font(Stadium.type(11, .bold))
+                    .foregroundColor(Color(hex: "#65828F"))
                     .lineLimit(2)
             }
         }
@@ -582,8 +584,8 @@ private struct WorldCupKnockoutMatchCard: View {
     private var penaltyPicker: some View {
         HStack(spacing: 8) {
             Text("PENALES")
-                .font(.custom("Nunito-Black", size: 10))
-                .foregroundColor(Color(hex: "#A88C6A"))
+                .font(Stadium.type(10))
+                .foregroundColor(Stadium.panel.opacity(0.77))
 
             if let home = match.home {
                 penaltyButton(team: home)
@@ -593,7 +595,7 @@ private struct WorldCupKnockoutMatchCard: View {
             }
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: "#FFF4D8")))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: "#DCF3FF")))
     }
 
     private func penaltyButton(team: FixtureTeam) -> some View {
@@ -604,13 +606,13 @@ private struct WorldCupKnockoutMatchCard: View {
             scores[match.id] = score
         } label: {
             Text(team.short)
-                .font(.custom("Nunito-Black", size: 11))
-                .foregroundColor(scorePenaltyWinnerId == team.id ? .white : Color(hex: "#8B5E2B"))
+                .font(Stadium.type(11))
+                .foregroundColor(scorePenaltyWinnerId == team.id ? .white : Stadium.panel)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
                 .background(
                     RoundedRectangle(cornerRadius: 10)
-                        .fill(scorePenaltyWinnerId == team.id ? Color(hex: "#FF7B3D") : Color.white)
+                        .fill(scorePenaltyWinnerId == team.id ? Color(hex: "#00615E") : Color.white)
                 )
         }
         .buttonStyle(.plain)
@@ -621,15 +623,15 @@ private struct WorldCupKnockoutMatchCard: View {
             if let team {
                 FootballBadge(crest: worldCupTeam(for: team).crest, size: 26, flag: team.flag)
                 Text(team.short)
-                    .font(.custom("Nunito-Black", size: 13))
-                    .foregroundColor(Color(hex: "#3D2A1F"))
+                    .font(Stadium.type(13))
+                    .foregroundColor(Stadium.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .lineLimit(1)
                 ScoreBox(value: score)
             } else {
                 Text("POR DEFINIR")
-                    .font(.custom("Nunito-Bold", size: 12))
-                    .foregroundColor(Color(hex: "#B0AAA1"))
+                    .font(Stadium.type(12, .bold))
+                    .foregroundColor(Color(hex: "#65828F"))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 ScoreBox(value: .constant(nil))
                     .disabled(true)
@@ -638,7 +640,7 @@ private struct WorldCupKnockoutMatchCard: View {
         .padding(8)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(isWinner ? Color(hex: "#E9F9F1") : Color(hex: "#F7F4EC"))
+                .fill(isWinner ? Color(hex: "#E1F7E8") : Color(hex: "#EAF3F3"))
         )
     }
 
@@ -687,8 +689,8 @@ private struct FixtureTeamLabel: View {
                     .lineLimit(1)
             }
         }
-        .font(.custom("Nunito-Bold", size: 12))
-        .foregroundColor(Color(hex: "#3D2A1F"))
+        .font(Stadium.type(12, .bold))
+        .foregroundColor(Stadium.ink)
         .frame(maxWidth: .infinity, alignment: alignment)
     }
 }
@@ -705,8 +707,8 @@ private struct FixtureScheduleLabel: View {
             }
             Spacer(minLength: 0)
         }
-        .font(.custom("Nunito-Black", size: 10))
-        .foregroundColor(Color(hex: "#8B5E2B"))
+        .font(Stadium.type(10))
+        .foregroundColor(Stadium.panel)
     }
 }
 
@@ -716,14 +718,14 @@ private struct ScoreBox: View {
     var body: some View {
         TextField("", value: $value, format: .number)
             .keyboardType(.numberPad)
-            .font(.custom("Nunito-Black", size: 18))
+            .font(Stadium.type(18))
             .multilineTextAlignment(.center)
-            .foregroundColor(Color(hex: "#3D2A1F"))
+            .foregroundColor(Stadium.ink)
             .frame(width: 44, height: 42)
             .background(Color.white)
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color(hex: "#E8E4DB"), lineWidth: 2)
+                    .stroke(Color(hex: "#D3E3E2"), lineWidth: 2)
             )
             .cornerRadius(12)
     }
@@ -893,6 +895,15 @@ struct WorldCup2026Fixture {
         for match in semis.matches { resolved[match.number] = match }
         rounds.append(semis)
 
+        // This match has no bearing on the final. Resolve the losing sides
+        // only after each semi has a winner, including any shootout.
+        let bronze = KnockoutFixtureMatch(
+            number: 103, id: "wc26_m103", venue: "Miami", schedule: schedule("18/07", "18:00"),
+            home: resolved[101]?.loser(scores: scores), away: resolved[102]?.loser(scores: scores),
+            placeholder: "PERDEDOR M101 VS PERDEDOR M102"
+        )
+        rounds.append(KnockoutRoundViewModel(title: "TERCER PUESTO", matches: [bronze]))
+
         let final = makeWinnerRound(
             title: "FINAL",
             definitions: [
@@ -905,6 +916,29 @@ struct WorldCup2026Fixture {
 
         let message = completeGroups ? nil : "Completá todos los partidos de zona para abrir los 16avos."
         return KnockoutBracket(rounds: rounds, message: message)
+    }
+
+    /// A manual edit can change qualified teams. Results belong to a
+    /// particular pairing, so invalidate only fixtures whose sides changed.
+    func pickWinner(_ side: MatchSide, in matchID: String, scores: inout [String: FixtureScore]) {
+        let previous = scores[matchID]
+        let hasBracket = scores.keys.contains { $0.hasPrefix("wc26_m") }
+        let before = hasBracket ? knockoutBracket(scores: scores).rounds : []
+        if let home = previous?.home, let away = previous?.away {
+            if home != away, (home > away ? MatchSide.home : .away) == side { return }
+            if home == away, let winner = previous?.penaltyWinnerId,
+               let match = before.flatMap(\.matches).first(where: { $0.id == matchID }),
+               (side == .home ? match.home : match.away)?.id == winner { return }
+        }
+        scores[matchID] = FixtureScore(home: side == .home ? 1 : 0, away: side == .away ? 1 : 0)
+        guard previous != nil else { return }
+        for (index, round) in before.enumerated() where round.matches.contains(where: { scores[$0.id] != nil }) {
+            let current = knockoutBracket(scores: scores).rounds[index]
+            for (old, updated) in zip(round.matches, current.matches)
+                where old.home?.id != updated.home?.id || old.away?.id != updated.away?.id {
+                scores.removeValue(forKey: old.id)
+            }
+        }
     }
 
     func champion(scores: [String: FixtureScore]) -> FixtureTeam? {
@@ -1232,6 +1266,7 @@ struct FixtureScore: Equatable {
     var home: Int?
     var away: Int?
     var penaltyWinnerId: String?
+    var penalties: PenaltyScore?
 
     var isEmpty: Bool { home == nil && away == nil && penaltyWinnerId == nil }
     var isComplete: Bool { home != nil && away != nil }
@@ -1243,6 +1278,7 @@ struct FixtureScore: Equatable {
     mutating func clearPenaltiesIfNeeded() {
         if !isTied {
             penaltyWinnerId = nil
+            penalties = nil
         }
     }
 }
@@ -1327,6 +1363,11 @@ struct KnockoutFixtureMatch: Identifiable {
         if score.penaltyWinnerId == home.id { return home }
         if score.penaltyWinnerId == away.id { return away }
         return nil
+    }
+
+    func loser(scores: [String: FixtureScore]) -> FixtureTeam? {
+        guard let winner = winner(scores: scores) else { return nil }
+        return winner.id == home?.id ? away : home
     }
 
     func isTied(scores: [String: FixtureScore]) -> Bool {

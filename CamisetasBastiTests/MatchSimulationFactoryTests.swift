@@ -1253,6 +1253,50 @@ final class MatchSimulationFactoryTests: XCTestCase {
 }
 
 final class WorldCupFixtureTests: XCTestCase {
+    func testBronzeMatchTakesBothSemiLosersAndNeverCrownsTheChampion() throws {
+        let tournament = WorldCup2026Fixture()
+        var scores = [String: FixtureScore]()
+        let groups = tournament.groups.flatMap(\.matches)
+        XCTAssertEqual(groups.count, 72)
+        for match in groups { scores[match.id] = FixtureScore(home: 1, away: 0) }
+        func fixture(_ number: Int) throws -> KnockoutFixtureMatch {
+            try XCTUnwrap(tournament.knockoutBracket(scores: scores).rounds.flatMap(\.matches).first { $0.number == number })
+        }
+        for number in 73...100 { scores["wc26_m\(number)"] = FixtureScore(home: 1, away: 0) }
+        let first = try fixture(101)
+        let second = try fixture(102)
+        let firstWinner = try XCTUnwrap(first.away)
+        let secondWinner = try XCTUnwrap(second.home)
+        scores[first.id] = FixtureScore(home: 2, away: 2)
+        XCTAssertNil(try fixture(103).home)
+        scores[first.id]?.penaltyWinnerId = firstWinner.id
+        scores[second.id] = FixtureScore(home: 3, away: 1)
+        let bronze = try fixture(103)
+        let final = try fixture(104)
+        XCTAssertEqual(bronze.home, first.home)
+        XCTAssertEqual(bronze.away, second.away)
+        XCTAssertEqual(final.home, firstWinner)
+        XCTAssertEqual(final.away, secondWinner)
+        scores[bronze.id] = FixtureScore(home: 1, away: 2)
+        XCTAssertNil(tournament.champion(scores: scores))
+        scores[final.id] = FixtureScore(home: 0, away: 1)
+        XCTAssertEqual(scores.count, 104)
+        XCTAssertEqual(tournament.champion(scores: scores), secondWinner)
+        // A tap on the original winner preserves the actual score and
+        // shootout. Changing the winner affects bronze and final only.
+        let finished = scores
+        tournament.pickWinner(.away, in: first.id, scores: &scores)
+        XCTAssertEqual(scores, finished)
+        tournament.pickWinner(.home, in: first.id, scores: &scores)
+        XCTAssertNil(scores[bronze.id])
+        XCTAssertNil(scores[final.id])
+        XCTAssertNil(tournament.champion(scores: scores))
+        XCTAssertEqual(scores[second.id], finished[second.id])
+        XCTAssertEqual(scores.count, 102)
+        XCTAssertEqual(try fixture(103).home, first.away)
+        XCTAssertEqual(try fixture(104).home, first.home)
+    }
+
     func testWorldCupIsAvailableInTournamentCatalog() {
         XCTAssertEqual(CAMI_DATA.countries.first?.id, "wc26")
         XCTAssertEqual(CAMI_DATA.country(id: "wc26")?.name, "MUNDIAL 2026")
@@ -1301,6 +1345,75 @@ final class ArgentinaTournamentTests: XCTestCase {
         XCTAssertEqual(seedPlan.seededTeamIds.count, 30)
         XCTAssertEqual(seedPlan.openingSlots.count, 32)
         XCTAssertEqual(seedPlan.openingSlots.filter { $0 == nil }.count, 2)
+    }
+
+    func testEveryClubCupCompletesInRoundOrderAndOutOfOrder() throws {
+        for country in CAMI_DATA.countries where country.id != "wc26" {
+            let teams = CAMI_DATA.teams(for: country.id)
+            for furthestFirst in [false, true] {
+                var bracket = TournamentBracket(seedTeams: teams)
+                let plan = TournamentSeedPlan(teams: teams)
+                XCTAssertEqual(Set(plan.seededTeamIds), Set(teams.map(\.id)))
+                XCTAssertEqual(plan.seededTeamIds.count, teams.count)
+                for index in stride(from: 0, to: plan.openingSlots.count, by: 2) {
+                    XCTAssertNotNil(plan.openingSlots[index] ?? plan.openingSlots[index + 1], country.id)
+                }
+                for turn in 0..<(teams.count - 1) {
+                    // Prefer a later round whenever one is available. This
+                    // exercises two halves progressing at different speeds.
+                    let pending = bracket.rounds.flatMap { group in
+                        group.matches.enumerated().compactMap { index, match -> MatchSimulationContext? in
+                            guard match.available else { return nil }
+                            return MatchSimulationContext(round: group.round, matchIndex: index, match: match)
+                        }
+                    }
+                    let context = try XCTUnwrap(furthestFirst ? pending.last : pending.first,
+                                                "\(country.id) quedó trabada en el cruce \(turn + 1)")
+                    if turn.isMultiple(of: 2) {
+                        let winner = try XCTUnwrap(context.match.away)
+                        let report = MatchSimulationResult(homeGoals: 0, awayGoals: 1, winner: winner,
+                                                           decidedByPenalties: false, goalEvents: [], chanceEvents: [])
+                        bracket.applySimulation(context: context, result: report)
+                        let after = bracket
+                        bracket.applySimulation(context: context, result: report)
+                        XCTAssertEqual(bracket, after)
+                    } else {
+                        bracket.advance(round: context.round, matchIndex: context.matchIndex, slot: .home)
+                    }
+                }
+                XCTAssertNotNil(bracket.champion, country.id)
+                let games = bracket.rounds.flatMap(\.matches)
+                XCTAssertEqual(games.filter(\.isPlayable).count, teams.count - 1, country.id)
+                XCTAssertTrue(games.allSatisfy { $0.winner != nil }, country.id)
+            }
+        }
+    }
+
+    func testChangingOneWinnerOnlyClearsTheirPathAndRejectsOldReports() throws {
+        let clubs = Array(CAMI_DATA.teams(for: "eng").prefix(16))
+        var cup = TournamentBracket(seedTeams: clubs)
+        cup.advance(round: .quarterFinals, matchIndex: 0, slot: .home)
+        XCTAssertNil(cup.quarterFinals[0].winner)
+        for (stage, fixtures) in cup.rounds {
+            for index in fixtures.indices {
+                cup.advance(round: stage, matchIndex: index, slot: .home)
+            }
+        }
+        let previous = cup
+        let stale = MatchSimulationContext(round: .quarterFinals, matchIndex: 0, match: cup.quarterFinals[0])
+        XCTAssertNotNil(cup.champion)
+        cup.advance(round: .roundOf16, matchIndex: 0, slot: .away)
+        XCTAssertNil(cup.champion)
+        XCTAssertNil(cup.final.home)
+        XCTAssertEqual(cup.final.away, previous.final.away)
+        XCTAssertEqual(cup.quarterFinals[1], previous.quarterFinals[1])
+        XCTAssertEqual(cup.semiFinals[0].away, previous.semiFinals[0].away)
+        XCTAssertEqual(cup.semiFinalsRight, previous.semiFinalsRight)
+        XCTAssertNil(cup.quarterFinals[0].winner)
+        let report = MatchSimulationResult(homeGoals: 1, awayGoals: 0, winner: try XCTUnwrap(stale.match.home),
+                                           decidedByPenalties: false, goalEvents: [], chanceEvents: [])
+        cup.applySimulation(context: stale, result: report)
+        XCTAssertNil(cup.quarterFinals[0].winner)
     }
 
     func testSixteenTeamLeagueKeepsExistingBracketShape() {

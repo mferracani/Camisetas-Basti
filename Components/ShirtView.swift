@@ -10,6 +10,7 @@ struct ShirtView: View {
     let size: CGFloat
     let mode: ShirtMode
     var revealPct: Double = 0
+    var matchNumber: Int?
 
     private var kitData: Kit {
         kit == "away" ? team.away : team.home
@@ -20,13 +21,13 @@ struct ShirtView: View {
     var body: some View {
         let height = size * aspectRatio
         ZStack {
-            if let assetName = kitData.assetName {
+            if matchNumber == nil, let assetName = kitData.assetName, UIImage(named: assetName) != nil {
                 if mode == .gray {
                     assetShirt(assetName)
                         .saturation(0)
                         .opacity(0.45)
                 } else if mode == .partial {
-                    grayShirt
+                    assetShirt(assetName).saturation(0).opacity(0.45)
                     assetShirt(assetName)
                         .mask(partialMask)
                 } else {
@@ -71,6 +72,23 @@ struct ShirtView: View {
                         .opacity(mode == .partial ? min(1, revealPct / 0.3) : 1)
                 }
 
+                if let matchNumber {
+                    Text(String(matchNumber))
+                        .font(.system(size: size * 0.32, weight: .black).width(.compressed))
+                        .foregroundStyle(MatchKitStyle(kit: kitData).ink)
+                        .shadow(color: .white.opacity(0.32), radius: 1, y: 1)
+                        .position(x: size * 0.5, y: height * 0.59)
+                    ShirtShape()
+                        .fill(LinearGradient(stops: [
+                            .init(color: .black.opacity(0.24), location: 0.16),
+                            .init(color: .white.opacity(0.09), location: 0.28),
+                            .init(color: .clear, location: 0.46),
+                            .init(color: .black.opacity(0.12), location: 0.65),
+                            .init(color: .white.opacity(0.12), location: 0.72),
+                            .init(color: .black.opacity(0.30), location: 0.86)
+                        ], startPoint: .leading, endPoint: .trailing))
+                }
+
                 // Outline principal
                 ShirtShape()
                     .stroke(mode == .gray ? Color.black.opacity(0.12) : Color.black.opacity(0.15), lineWidth: 1.2)
@@ -94,6 +112,17 @@ struct ShirtView: View {
         .frame(width: size, height: height)
     }
 
+    /// Keep photos and drawn kits on the same album paper, including
+    /// the original printed caption on older catalog images.
+    func collectible() -> some View {
+        let paper = RoundedRectangle(cornerRadius: min(30, size * 0.105), style: .continuous)
+        return self
+            .scaleEffect(0.90)
+            .background(.white, in: paper)
+            .clipShape(paper)
+            .overlay(paper.strokeBorder(.black.opacity(0.09), lineWidth: 1))
+    }
+
     private func assetShirt(_ assetName: String) -> some View {
         Image(assetName)
             .resizable()
@@ -113,7 +142,6 @@ struct ShirtView: View {
             let w = geo.size.width
             let h = geo.size.height
             ZStack {
-                Rectangle().fill(Color.black)
                 RevealBlobs(pct: revealPct, w: w, h: h)
                     .fill(Color.white)
             }

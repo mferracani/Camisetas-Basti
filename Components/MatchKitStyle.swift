@@ -4,19 +4,38 @@ import SwiftUI
 /// home/away variants, never the colors or design stored in those variants.
 struct MatchKitStyle {
     let kit: Kit
-    var requiresTeamOutline = false
+    let requiresTeamOutline: Bool
+    let players: [MatchFootballer]
+    let teamID: String
+    let isHomeKit: Bool
+    private let palette: [Color]
+    let ink: Color
+    let shorts: Color
+    let socks: Color
 
-    var players: [MatchFootballer] = []
-    var teamID = ""
-    var isHomeKit = true
+    // Resolve the catalog once per kit. A live frame draws up to 22 players.
+    init(kit: Kit, requiresTeamOutline: Bool = false, players: [MatchFootballer] = [],
+         teamID: String = "", isHomeKit: Bool = true) {
+        self.kit = kit
+        self.requiresTeamOutline = requiresTeamOutline
+        self.players = players
+        self.teamID = teamID
+        self.isHomeKit = isHomeKit
+        palette = kit.colors.map { Color(hex: $0) }
+        let rgb = Self.surfaceColor(kit)
+        ink = rgb.0 * 0.2126 + rgb.1 * 0.7152 + rgb.2 * 0.0722 > 0.62
+            ? Color(hex: "#122F3E") : .white
+        let primary = palette.first ?? .white
+        shorts = Self.shortsColor(for: isHomeKit ? teamID : "", primary: primary)
+        socks = Self.socksColor(for: isHomeKit ? teamID : "", primary: primary, shorts: shorts)
+    }
 
     func number(for slot: Int) -> Int {
         players.indices.contains(slot) ? players[slot].number : slot + 1
     }
 
     // Shorts and socks are separate garments, not the shirt trim.
-    var shorts: Color {
-        guard isHomeKit else { return primary }
+    private static func shortsColor(for teamID: String, primary: Color) -> Color {
         switch teamID {
         case "sel_brazil": return Color(hex: "#163CA4")
         case "sel_argentina", "sel_uruguay", "sel_germany", "river", "newells", "bvb", "juv", "int", "sel_belgium": return Color(hex: "#151C24")
@@ -25,8 +44,7 @@ struct MatchKitStyle {
         default: return primary
         }
     }
-    var socks: Color {
-        guard isHomeKit else { return primary }
+    private static func socksColor(for teamID: String, primary: Color, shorts: Color) -> Color {
         switch teamID {
         case "sel_brazil", "sel_argentina", "sel_germany", "sel_england", "sel_uruguay", "rma", "river", "juv", "tot", "mci", "mil": return .white
         case "sel_spain", "atm", "sel_belgium": return shorts
@@ -40,11 +58,6 @@ struct MatchKitStyle {
     var secondary: Color { color(at: 1) }
     var sleeveColor: Color {
         [.sleevesW, .splitVBlueClaret].contains(kit.pattern) ? secondary : primary
-    }
-    var ink: Color {
-        let rgb = Self.surfaceColor(kit)
-        return rgb.0 * 0.2126 + rgb.1 * 0.7152 + rgb.2 * 0.0722 > 0.62
-            ? Color(hex: "#122F3E") : .white
     }
 
     static func pair(home: Team, away: Team, changes: MatchChanges = MatchChanges(), at time: Double = 0) -> (MatchKitStyle, MatchKitStyle) {
@@ -169,7 +182,7 @@ struct MatchKitStyle {
     }
 
     private func color(at index: Int) -> Color {
-        Color(hex: kit.colors.indices.contains(index) ? kit.colors[index] : kit.colors.first ?? "#FFFFFF")
+        palette.indices.contains(index) ? palette[index] : palette.first ?? .white
     }
 
     private static func difference(_ first: Kit, _ second: Kit) -> Double {

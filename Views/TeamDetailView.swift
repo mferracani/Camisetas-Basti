@@ -5,174 +5,60 @@ struct TeamDetailView: View {
     let team: Team
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = ProgressStore.shared
-    @State private var showPaint = false
-    @State private var selectedKit: String = "home"
-
-    private var homeProgress: ShirtProgress {
-        store.progress(for: team.id, kit: "home")
-    }
-    private var awayProgress: ShirtProgress {
-        store.progress(for: team.id, kit: "away")
-    }
+    @State private var selection: KitChoice?
 
     var body: some View {
         GeometryReader { geo in
-            ZStack {
-                Color(hex: "#FEF9E7").ignoresSafeArea()
-
-                VStack(spacing: 0) {
-                    HStack {
-                        BackButton {
-                            dismiss()
-                        }
-                        Spacer()
-                        Text(team.name.uppercased())
-                            .font(.custom("Nunito-Black", size: min(geo.size.width * 0.032, 40)))
-                            .foregroundColor(Color(hex: "#3D2A1F"))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                        Spacer()
-                        Circle().fill(Color.clear).frame(width: 64, height: 64)
-                    }
-                    .padding(.horizontal, 40)
-                    .padding(.top, 24)
-
-                    TeamIdentityHeader(country: country, team: team, size: identitySize(for: geo.size))
-                        .padding(.top, 12)
-
-                    HStack(spacing: 72) {
-                        KitOption(
-                            team: team,
-                            kit: "home",
-                            label: "LOCAL",
-                            isSelected: selectedKit == "home",
-                            progress: homeProgress,
-                            shirtSize: detailShirtSize(for: geo.size)
-                        ) {
-                            selectedKit = "home"
-                            SoundManager.shared.playTap()
-                            showPaint = true
-                        }
-
-                        KitOption(
-                            team: team,
-                            kit: "away",
-                            label: "VISITANTE",
-                            isSelected: selectedKit == "away",
-                            progress: awayProgress,
-                            shirtSize: detailShirtSize(for: geo.size)
-                        ) {
-                            selectedKit = "away"
-                            SoundManager.shared.playTap()
-                            showPaint = true
-                        }
-                    }
-                    .frame(maxWidth: 1100, maxHeight: .infinity)
-
+            let shirtSize = min(314, geo.size.height * 0.34)
+            VStack(spacing: 0) {
+                StadiumHeader(title: team.name.uppercased(), section: country.name.uppercased(), backID: "kit.back") { dismiss() }
+                Spacer()
+                HStack(spacing: 18) {
+                    FootballBadge(crest: team.crest, size: min(88, geo.size.height * 0.1),
+                                  flag: country.id == "wc26" ? nationalFlag(for: team) : nil)
                     Text("TOCÁ UNA CAMISETA PARA PINTAR")
-                        .font(.custom("Nunito-Black", size: 20))
-                        .foregroundColor(Color(hex: "#7A4E1B").opacity(0.6))
-                        .padding(.bottom, 44)
+                        .font(Stadium.type(20)).foregroundStyle(.white)
                 }
-            }
-        }
-        .fullScreenCover(isPresented: $showPaint) {
-            PaintView(team: team, kit: selectedKit)
-        }
-    }
-}
-
-struct TeamIdentityHeader: View {
-    let country: Country
-    let team: Team
-    let size: CGFloat
-
-    private var isWorldCup: Bool {
-        country.id == "wc26"
-    }
-
-    var body: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                Circle()
-                    .fill(Color.white)
-                    .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 5)
-
-                FootballBadge(crest: team.crest, size: size * 0.9,
-                              flag: isWorldCup ? nationalFlag(for: team) : nil)
-            }
-            .frame(width: size, height: size)
-
-            Text(isWorldCup ? "SELECCIÓN" : "ESCUDO")
-                .font(.custom("Nunito-Black", size: 13))
-                .foregroundColor(Color(hex: "#7A4E1B").opacity(0.55))
-        }
-    }
-}
-
-struct KitOption: View {
-    let team: Team
-    let kit: String
-    let label: String
-    let isSelected: Bool
-    let progress: ShirtProgress
-    let shirtSize: CGFloat
-    let action: () -> Void
-
-    private var isCompleted: Bool { progress.isCompleted }
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 16) {
-                ZStack {
-                    if isCompleted {
-                        ShirtView(team: team, kit: kit, size: shirtSize, mode: .color)
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 32))
-                            .foregroundColor(Color(hex: "#7DDB8B"))
-                            .background(Circle().fill(Color.white))
-                            .offset(x: 52, y: -52)
-                    } else {
-                        ShirtView(team: team, kit: kit, size: shirtSize, mode: .gray)
-                    }
-
-                    VStack {
-                        Spacer()
-                        Text(isCompleted ? "↻ REPINTAR" : "PINTAR")
-                            .font(.custom("Nunito-Black", size: 14))
-                            .foregroundColor(isCompleted ? Color(hex: "#7A4E1B") : Color(hex: "#FF7B3D"))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Capsule().fill(Color.white.opacity(0.94)))
-                            .shadow(color: Color.black.opacity(0.06), radius: 6, x: 0, y: 3)
-                            .padding(.bottom, 8)
+                .padding(.bottom, 26)
+                HStack(spacing: 34) {
+                    ForEach(KitChoice.allCases) { choice in
+                        let progress = store.progress(for: team.id, kit: choice.id)
+                        Button {
+                            SoundManager.shared.playTap()
+                            selection = choice
+                        } label: {
+                            VStack(spacing: 12) {
+                                Text(choice.label).font(Stadium.headline(30)).foregroundStyle(.white)
+                                ShirtView(team: team, kit: choice.id, size: shirtSize, mode: progress.isCompleted ? .color : .gray)
+                                    .collectible()
+                                Label(progress.isCompleted ? "REPINTAR" : "PINTAR",
+                                      systemImage: progress.isCompleted ? "arrow.counterclockwise" : "paintbrush.fill")
+                                    .font(Stadium.type(18))
+                                    .padding(.horizontal, 34).frame(height: 56)
+                                    .foregroundStyle(Stadium.ink).background(Stadium.lime, in: Capsule())
+                            }
+                            .padding(21)
+                            .frame(width: shirtSize * 1.40)
+                        }
+                        .buttonStyle(StadiumCard(selected: progress.isCompleted))
+                        .accessibilityIdentifier("kit.\(choice.id)")
+                        .accessibilityLabel(choice.label)
                     }
                 }
-                .frame(height: shirtSize * 1.2)
-                .padding(28)
-                .background(isSelected ? Color(hex: "#FFF8E1") : Color.white)
-                .cornerRadius(24)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24)
-                        .stroke(isSelected ? Color(hex: "#FF7B3D") : Color.clear, lineWidth: 3)
-                )
-                .shadow(color: Color.black.opacity(0.06), radius: 12, x: 0, y: 6)
-                .scaleEffect(isSelected ? 1.04 : 1)
-                .animation(.easeOut(duration: 0.18), value: isSelected)
-
-                Text(label)
-                    .font(.custom("Nunito-Black", size: 20))
-                    .foregroundColor(isSelected ? Color(hex: "#FF7B3D") : Color(hex: "#7A4E1B"))
+                Spacer()
+                Spacer()
             }
         }
-        .buttonStyle(PlainButtonStyle())
+        .background(StadiumBackdrop())
+        .statusBarHidden()
+        .accessibilityElement(children: .contain)
+        .accessibilityHidden(selection != nil)
+        .fullScreenCover(item: $selection) { choice in PaintView(team: team, kit: choice.id) }
     }
 }
 
-private func detailShirtSize(for size: CGSize) -> CGFloat {
-    min(max(size.height * 0.34, 210), 330)
-}
-
-private func identitySize(for size: CGSize) -> CGFloat {
-    min(max(size.height * 0.11, 72), 110)
+enum KitChoice: String, Identifiable, CaseIterable {
+    case home, away
+    var id: String { rawValue }
+    var label: String { self == .home ? "LOCAL" : "VISITANTE" }
 }

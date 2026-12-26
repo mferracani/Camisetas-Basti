@@ -27,6 +27,7 @@ struct MatchPlaybackTime {
 @MainActor
 final class MatchPlaybackClock: ObservableObject {
     @Published private(set) var elapsed = 0.0
+    var onAdvance: ((Double) -> Void)?
     private var time = MatchPlaybackTime()
     private var displayLink: CADisplayLink?
 
@@ -70,8 +71,10 @@ final class MatchPlaybackClock: ObservableObject {
         #if DEBUG
         if elapsed == 0, ProcessInfo.processInfo.arguments.contains("--motion-diagnostics") { print("MATCH-CLOCK first-frame \(link.targetTimestamp)") }
         #endif
+        let previous = elapsed
         time.advance(to: link.targetTimestamp)
         elapsed = time.elapsed
+        if elapsed > previous { onAdvance?(elapsed - previous) }
     }
 
     // CADisplayLink retains its target. This proxy must not retain the view's

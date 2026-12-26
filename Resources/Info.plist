@@ -22,13 +22,6 @@
     <key>CFBundleVersion</key>
     <string>$(CURRENT_PROJECT_VERSION)</string>
 
-    <!-- Fonts -->
-    <key>UIAppFonts</key>
-    <array>
-        <string>Nunito-Black.ttf</string>
-        <string>Nunito-Bold.ttf</string>
-    </array>
-
     <!-- Orientation -->
     <key>UISupportedInterfaceOrientations</key>
     <array>

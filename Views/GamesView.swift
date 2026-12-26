@@ -2,191 +2,52 @@ import SwiftUI
 
 struct GamesView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedGame: GameType?
-    
-    enum GameType: String, Identifiable {
-        case guess = "guess"
-        case memory = "memory"
+    @State private var selected: MiniGame?
+
+    private enum MiniGame: String, CaseIterable, Identifiable {
+        case guess = "ADIVINÁ"
+        case memory = "MEMORIA"
         var id: String { rawValue }
+        var description: String { self == .guess ? "¿DE QUÉ EQUIPO ES?" : "EMPAREJÁ LAS CAMISETAS" }
+        var symbol: String { self == .guess ? "questionmark.circle.fill" : "rectangle.on.rectangle.angled" }
+        var color: Color { self == .guess ? Stadium.ice : Stadium.lime }
     }
-    
+
     var body: some View {
-        ZStack {
-            Color(hex: "#FEF9E7").ignoresSafeArea()
-            
-            VStack(spacing: 0) {
-                // Header
-                HStack {
-                    BackButton {
-                        dismiss()
-                    }
-                    Spacer()
-                    Text("JUEGOS")
-                        .font(.custom("Nunito-Black", size: 28))
-                        .foregroundColor(Color(hex: "#3D2A1F"))
-                    Spacer()
-                    Circle().fill(Color.clear).frame(width: 64, height: 64)
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 16)
-                
-                Spacer()
-                
-                VStack(spacing: 32) {
-                    GameCard(
-                        icon: "🔍",
-                        title: "ADIVINA",
-                        subtitle: "¿DE QUÉ EQUIPO ES?",
-                        color: .sky
-                    ) {
+        VStack(spacing: 0) {
+            StadiumHeader(title: "JUEGOS", section: "CAMISETAS BASTI") { dismiss() }
+            HStack(spacing: 28) {
+                ForEach(MiniGame.allCases) { game in
+                    Button {
                         SoundManager.shared.playTap()
-                        selectedGame = .guess
+                        selected = game
+                    } label: {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Image(systemName: game.symbol).font(.system(size: 76, weight: .heavy))
+                                .foregroundStyle(game.color)
+                            Text(game.rawValue).font(Stadium.headline(43))
+                            Text(game.description).font(Stadium.type(16)).foregroundStyle(.white.opacity(0.83))
+                            Text("PRÓXIMAMENTE").font(Stadium.type(14)).foregroundStyle(game.color)
+                                .padding(.horizontal, 17).frame(height: 38)
+                                .background(game.color.opacity(0.12), in: Capsule()).padding(.top, 18)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(38)
                     }
-                    
-                    GameCard(
-                        icon: "🧠",
-                        title: "MEMORIA",
-                        subtitle: "EMPAREJA LAS CAMISETAS",
-                        color: .grass
-                    ) {
-                        SoundManager.shared.playTap()
-                        selectedGame = .memory
-                    }
+                    .buttonStyle(StadiumCard())
                 }
-                .padding(.horizontal, 32)
-                
-                Spacer()
             }
+            .frame(maxWidth: 920, maxHeight: .infinity)
+            .padding(.horizontal, 32).padding(.bottom, 74)
         }
-        .fullScreenCover(item: $selectedGame) { game in
-            switch game {
-            case .guess:
-                GuessGameView()
-            case .memory:
-                MemoryGameView()
-            }
-        }
-    }
-}
-
-struct GameCard: View {
-    let icon: String
-    let title: String
-    let subtitle: String
-    let color: BigKidButton.Variant
-    let action: () -> Void
-    
-    @State private var isPressed = false
-    
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 20) {
-                Text(icon)
-                    .font(.system(size: 48))
-                
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.custom("Nunito-Black", size: 24))
-                        .foregroundColor(.white)
-                    Text(subtitle)
-                        .font(.custom("Nunito-Bold", size: 14))
-                        .foregroundColor(.white.opacity(0.85))
-                }
-                
+        .background(StadiumBackdrop()).statusBarHidden()
+        .accessibilityHidden(selected != nil)
+        .fullScreenCover(item: $selected) { game in
+            VStack(spacing: 18) {
+                StadiumHeader(title: game.rawValue, section: "JUEGOS") { selected = nil }
                 Spacer()
-                
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundColor(.white.opacity(0.7))
-            }
-            .padding(24)
-            .background(
-                LinearGradient(
-                    colors: [color.bg, color.bg.opacity(0.85)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .cornerRadius(24)
-            .shadow(
-                color: color.bg.opacity(0.4),
-                radius: isPressed ? 4 : 0,
-                x: 0,
-                y: isPressed ? 4 : 12
-            )
-            .offset(y: isPressed ? 4 : 0)
-            .animation(.easeInOut(duration: 0.12), value: isPressed)
-        }
-        .buttonStyle(PlainButtonStyle())
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in isPressed = true }
-                .onEnded { _ in isPressed = false }
-        )
-    }
-}
-
-// MARK: - Placeholder game views
-struct GuessGameView: View {
-    @Environment(\.dismiss) private var dismiss
-    
-    var body: some View {
-        ZStack {
-            Color(hex: "#FEF9E7").ignoresSafeArea()
-            
-            VStack(spacing: 0) {
-                HStack {
-                    BackButton { dismiss() }
-                    Spacer()
-                    Text("ADIVINA")
-                        .font(.custom("Nunito-Black", size: 28))
-                        .foregroundColor(Color(hex: "#3D2A1F"))
-                    Spacer()
-                    Circle().fill(Color.clear).frame(width: 64, height: 64)
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 16)
-                
+                Image(systemName: game.symbol).foregroundStyle(game.color).font(.system(size: 92, weight: .heavy))
+                Text("PRÓXIMAMENTE").font(Stadium.headline(46)).foregroundStyle(.white)
                 Spacer()
-                
-                Text("PRÓXIMAMENTE")
-                    .font(.custom("Nunito-Black", size: 32))
-                    .foregroundColor(Color(hex: "#7A4E1B").opacity(0.5))
-                
-                Spacer()
-            }
-        }
-    }
-}
-
-struct MemoryGameView: View {
-    @Environment(\.dismiss) private var dismiss
-    
-    var body: some View {
-        ZStack {
-            Color(hex: "#FEF9E7").ignoresSafeArea()
-            
-            VStack(spacing: 0) {
-                HStack {
-                    BackButton { dismiss() }
-                    Spacer()
-                    Text("MEMORIA")
-                        .font(.custom("Nunito-Black", size: 28))
-                        .foregroundColor(Color(hex: "#3D2A1F"))
-                    Spacer()
-                    Circle().fill(Color.clear).frame(width: 64, height: 64)
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 16)
-                
-                Spacer()
-                
-                Text("PRÓXIMAMENTE")
-                    .font(.custom("Nunito-Black", size: 32))
-                    .foregroundColor(Color(hex: "#7A4E1B").opacity(0.5))
-                
-                Spacer()
-            }
+            }.background(StadiumBackdrop()).statusBarHidden()
         }
     }
 }

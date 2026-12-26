@@ -1,138 +1,120 @@
 import XCTest
 
+@MainActor
 final class CamisetasBastiUITests: XCTestCase {
-    
     var app: XCUIApplication!
-    
-    override func setUp() {
-        super.setUp()
+
+    override func setUp() async throws {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .landscapeLeft
         app = XCUIApplication()
         app.launchArguments = ["--uitesting"]
         app.launch()
     }
-    
-    override func tearDown() {
-        app = nil
-        super.tearDown()
+
+    private func enter() {
+        let prompt = app.buttons["splash.enter"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        prompt.tap()
+        XCTAssertTrue(app.buttons["home.friendly"].waitForExistence(timeout: 6))
     }
-    
-    // MARK: - Critical Flow
-    
+
+    private func picture(_ title: String) {
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = title
+        capture.lifetime = .keepAlways
+        add(capture)
+    }
+
+    private func openArgentinaAlbum() {
+        app.buttons["home.album"].tap()
+        XCTAssertTrue(app.staticTexts["ÁLBUM"].waitForExistence(timeout: 6))
+        let argentina = app.buttons["album.arg"]
+        XCTAssertTrue(argentina.isHittable)
+        argentina.tap()
+        XCTAssertTrue(argentina.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    }
+
     func testCriticalFlowSplashToPaint() {
-        // 1. Splash screen visible
-        XCTAssertTrue(app.staticTexts["CAMISETAS"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.staticTexts["BASTI"].exists)
-        
-        // 2. Tap splash to dismiss
-        app.tap()
-        
-        // 3. Home screen
-        XCTAssertTrue(app.buttons["JUGAR 🎨"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.buttons["ÁLBUM 📘"].exists)
-        
-        // 4. Tap JUGAR
-        app.buttons["JUGAR 🎨"].tap()
-        
-        // 5. Countries screen
-        XCTAssertTrue(app.staticTexts["ELIGE UNA SECCIÓN"].waitForExistence(timeout: 2))
-        
-        // Tap first country (Argentina)
-        let argentinaCard = app.buttons.element(matching: NSPredicate(format: "label CONTAINS[c] %@", "ARGENTINA"))
-        XCTAssertTrue(argentinaCard.waitForExistence(timeout: 2))
-        argentinaCard.tap()
-        
-        // 6. Teams screen
-        XCTAssertTrue(app.staticTexts["ARGENTINA"].waitForExistence(timeout: 2))
-        
-        // Tap first team
-        let firstTeam = app.buttons.element(boundBy: 0)
-        XCTAssertTrue(firstTeam.waitForExistence(timeout: 2))
-        firstTeam.tap()
-        
-        // 7. Team detail
-        XCTAssertTrue(app.staticTexts["LOCAL"].waitForExistence(timeout: 2))
-        XCTAssertTrue(app.staticTexts["VISITANTE"].exists)
-        
-        // Tap LOCAL to open paint
-        app.buttons["LOCAL"].tap()
-        
-        // 8. Paint screen
-        XCTAssertTrue(app.staticTexts["DESLIZÁ TU DEDO PARA PINTAR"].waitForExistence(timeout: 2))
-        
-        // Paint aggressively to complete
-        let paintArea = app.otherElements.element(boundBy: 0)
-        let start = paintArea.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
-        let end = paintArea.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.7))
-        
-        // Draw multiple strokes
-        for i in 0..<5 {
-            let offset = CGVector(dx: Double(i) * 0.1, dy: Double(i) * 0.1)
-            let from = paintArea.coordinate(withNormalizedOffset: CGVector(dx: 0.2 + offset.dx, dy: 0.2 + offset.dy))
-            let to = paintArea.coordinate(withNormalizedOffset: CGVector(dx: 0.8 - offset.dx, dy: 0.8 - offset.dy))
-            from.press(forDuration: 0.1, thenDragTo: to)
+        enter()
+        app.buttons["home.paint"].tap()
+        let country = app.buttons["country.arg"]
+        XCTAssertTrue(country.waitForExistence(timeout: 5))
+        picture("30 Países")
+        country.tap()
+        let team = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "team.")).firstMatch
+        XCTAssertTrue(team.waitForExistence(timeout: 6))
+        let teamID = String(team.identifier.dropFirst(5))
+        picture("31 Equipos")
+        team.tap()
+        XCTAssertTrue(app.buttons["kit.home"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["kit.away"].exists)
+        picture("32 Camisetas")
+        app.buttons["kit.home"].tap()
+        let canvas = app.descendants(matching: .any).matching(identifier: "paint.canvas").firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 6))
+        let progress = app.staticTexts["paint.progress"]
+        let next = app.buttons["paint.continue"]
+        for (index, x) in [0.50, 0.41, 0.59, 0.32, 0.68, 0.23, 0.77, 0.14, 0.86].enumerated() {
+            if next.exists || !canvas.exists || (progress.exists && progress.label == "100%") { break }
+            let start = canvas.coordinate(withNormalizedOffset: .init(dx: x, dy: 0.05))
+            let end = canvas.coordinate(withNormalizedOffset: .init(dx: x, dy: 0.94))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
+            if index == 1 { picture("33 Pintura") }
         }
-        
-        // Wait for completion (ficha screen)
-        XCTAssertTrue(app.staticTexts["¡GENIAL!"].waitForExistence(timeout: 5))
-        
-        // 9. Ficha screen
-        XCTAssertTrue(app.staticTexts["DESCUBRISTE LA CAMISETA"].exists)
-        
-        // Tap SEGUIR to finish
-        app.buttons["SEGUIR 👍"].tap()
-        
-        // Should return to team detail
-        XCTAssertTrue(app.staticTexts["LOCAL"].waitForExistence(timeout: 2))
+        XCTAssertTrue(next.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["¡GENIAL!"].exists)
+        picture("34 Descubrimiento")
+        next.tap()
+        XCTAssertTrue(app.buttons["kit.home"].waitForExistence(timeout: 5))
+        for (back, destination) in [("kit.back", "team.\(teamID)"), ("teams.back", "country.arg"), ("countries.back", "home.album")] {
+            XCTAssertTrue(app.buttons[back].isHittable)
+            app.buttons[back].tap()
+            XCTAssertTrue(app.buttons[destination].waitForExistence(timeout: 5))
+        }
+        openArgentinaAlbum()
+        let card = app.buttons["album.\(teamID).home"]
+        XCTAssertTrue(card.waitForExistence(timeout: 6))
+        XCTAssertEqual(card.value as? String, "Completada")
+        XCTAssertTrue(app.buttons["album.river.home"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["album.racing.away"].exists)
+        picture("35 Álbum")
     }
-    
-    // MARK: - Navigation back
-    
+
     func testBackButtonNavigation() {
-        // Dismiss splash
-        app.tap()
-        
-        // Go to JUGAR
-        app.buttons["JUGAR 🎨"].tap()
-        XCTAssertTrue(app.staticTexts["ELIGE UNA SECCIÓN"].waitForExistence(timeout: 2))
-        
-        // Back to home
-        app.buttons["Back"].tap()
-        XCTAssertTrue(app.buttons["JUGAR 🎨"].waitForExistence(timeout: 2))
+        enter()
+        app.buttons["home.paint"].tap()
+        XCTAssertTrue(app.buttons["country.arg"].waitForExistence(timeout: 5))
+        app.buttons["countries.back"].tap()
+        XCTAssertTrue(app.buttons["home.paint"].waitForExistence(timeout: 5))
     }
-    
-    // MARK: - Album screen
-    
+
     func testAlbumScreenLoads() {
-        // Dismiss splash
-        app.tap()
-        
-        // Tap ÁLBUM
-        app.buttons["ÁLBUM 📘"].tap()
-        
-        // Album header visible
-        XCTAssertTrue(app.staticTexts["ÁLBUM"].waitForExistence(timeout: 2))
-        
-        // Country tabs visible
-        XCTAssertTrue(app.buttons.element(matching: NSPredicate(format: "label CONTAINS[c] %@", "ARGENTINA")).exists)
+        enter()
+        openArgentinaAlbum()
+        XCTAssertTrue(app.buttons["album.boca.home"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["album.river.away"].exists)
     }
-    
+
     // MARK: - Tournament match playback
 
     @MainActor
     func testArgentinaTournamentShowsAllThirtyLPFTeams() {
         XCUIDevice.shared.orientation = .landscapeLeft
 
-        let splashPrompt = app.staticTexts["TOCA PARA JUGAR"]
+        let splashPrompt = app.buttons["splash.enter"]
         XCTAssertTrue(splashPrompt.waitForExistence(timeout: 10))
         splashPrompt.tap()
 
-        let tournamentButton = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS %@", "SIMULAR TORNEO")
-        ).firstMatch
+        let tournamentButton = app.buttons["home.tournament"]
         XCTAssertTrue(tournamentButton.waitForExistence(timeout: 10))
         tournamentButton.tap()
 
+        let manual = app.buttons["tournament.manual"]
+        XCTAssertTrue(manual.waitForExistence(timeout: 6))
+        manual.tap()
+        XCTAssertTrue(manual.isSelected)
+        XCTAssertTrue(app.buttons["wc.manual.wc26_gA_m1.home"].waitForExistence(timeout: 6))
         let leaguePicker = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@", "MUNDIAL 2026")
         ).firstMatch
@@ -144,6 +126,8 @@ final class CamisetasBastiUITests: XCTestCase {
         argentinaOption.tap()
 
         XCTAssertTrue(app.staticTexts["RONDA DE 32"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(manual.isSelected)
+        picture("Copa argentina en modo manual")
         let expectedIds = [
             "aldosivi", "argentinos", "atletico_tucuman", "banfield", "barracas_central",
             "belgrano", "boca", "central_cordoba", "defensa_justicia", "riestra",
@@ -156,23 +140,29 @@ final class CamisetasBastiUITests: XCTestCase {
             XCTAssertTrue(app.buttons["tournament.team.\(teamId)"].exists, "Missing \(teamId) from Argentina bracket")
         }
 
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Liga Argentina - 30 equipos"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        // Two clubs with byes already appear in the next round. Pick the
+        // first complete pairing and check that its winner is shown twice.
+        let entrants = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tournament.team.'"))
+        let visible = entrants.allElementsBoundByIndex.prefix(8)
+        let pick = visible.first { chip in
+            chip.isHittable && app.buttons.matching(identifier: chip.identifier).count == 1
+        }
+        guard let pick else { return XCTFail("Falta un cruce manual visible") }
+        let picked = pick.identifier
+        pick.tap()
+        XCTAssertEqual(app.buttons.matching(identifier: picked).count, 2)
+        picture("Pase manual a octavos")
     }
 
     @MainActor
     func testWorldCupMatchPlaysToCompletionAndSavesGroupScore() throws {
         XCUIDevice.shared.orientation = .landscapeLeft
 
-        let splashPrompt = app.staticTexts["TOCA PARA JUGAR"]
+        let splashPrompt = app.buttons["splash.enter"]
         XCTAssertTrue(splashPrompt.waitForExistence(timeout: 10))
         splashPrompt.tap()
 
-        let tournamentButton = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS %@", "SIMULAR TORNEO")
-        ).firstMatch
+        let tournamentButton = app.buttons["home.tournament"]
         XCTAssertTrue(tournamentButton.waitForExistence(timeout: 10))
         tournamentButton.tap()
 
@@ -180,7 +170,7 @@ final class CamisetasBastiUITests: XCTestCase {
             NSPredicate(format: "label CONTAINS %@", "MUNDIAL 2026")
         ).firstMatch
         XCTAssertTrue(worldCupPicker.waitForExistence(timeout: 10))
-        let simulatedMode = app.buttons["Partidos"]
+        let simulatedMode = app.buttons["tournament.matches"]
         XCTAssertTrue(simulatedMode.waitForExistence(timeout: 5))
         simulatedMode.tap()
 
@@ -194,6 +184,8 @@ final class CamisetasBastiUITests: XCTestCase {
         XCTAssertTrue(fixture.isEnabled)
         XCTAssertTrue(fixture.label.contains("VS"))
         fixture.tap()
+        XCTAssertTrue(app.buttons["lineup.simulate"].waitForExistence(timeout: 5))
+        app.buttons["lineup.simulate"].tap()
         let startedAt = Date()
 
         let scoreboard = app.descendants(matching: .any).matching(identifier: "match.scoreboard").firstMatch
@@ -210,7 +202,7 @@ final class CamisetasBastiUITests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter.wait(for: [secondHalf], timeout: 75), .completed)
         XCTAssertFalse(close.exists)
-        let playingScreenshot = XCTAttachment(screenshot: app.screenshot())
+        let playingScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         playingScreenshot.name = "MEX-RSA partido en juego"
         playingScreenshot.lifetime = .keepAlways
         add(playingScreenshot)
@@ -220,7 +212,7 @@ final class CamisetasBastiUITests: XCTestCase {
         let finalGoals = scoreboard.label.components(separatedBy: CharacterSet.decimalDigits.inverted)
             .compactMap(Int.init)
         XCTAssertEqual(finalGoals.count, 2, "Expected both final scores in \(scoreboard.label)")
-        let finishedScreenshot = XCTAttachment(screenshot: app.screenshot())
+        let finishedScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         finishedScreenshot.name = "MEX-RSA resultado final"
         finishedScreenshot.lifetime = .keepAlways
         add(finishedScreenshot)
@@ -247,7 +239,7 @@ final class CamisetasBastiUITests: XCTestCase {
             let event = app.descendants(matching: .any).matching(identifier: "match.event").firstMatch
             XCTAssertTrue(event.waitForExistence(timeout: 10))
             XCTAssertTrue(event.label.contains(expected), event.label)
-            let capture = XCTAttachment(screenshot: app.screenshot())
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             capture.name = moment
             capture.lifetime = .keepAlways
             add(capture)
@@ -313,7 +305,7 @@ final class CamisetasBastiUITests: XCTestCase {
                     } else {
                         normalScores.append(score.label)
                     }
-                    let capture = XCTAttachment(screenshot: app.screenshot())
+                    let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
                     capture.name = "\(moment)-\(reduced ? "reduced" : "normal")"
                     capture.lifetime = .keepAlways
                     add(capture)
@@ -342,9 +334,11 @@ final class CamisetasBastiUITests: XCTestCase {
                 XCTAssertTrue(event.label.contains("FINAL POR PENALES"), event.label)
                 XCTAssertTrue(app.buttons["match.close"].exists)
                 app.buttons["match.close"].tap()
-                XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "SIMULAR TORNEO")).firstMatch.waitForExistence(timeout: 10))
+                XCTAssertTrue(app.buttons["home.tournament"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.buttons["home.friendly"].isHittable)
+                XCTAssertFalse(app.buttons["match.close"].exists)
             }
-            let capture = XCTAttachment(screenshot: app.screenshot())
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             capture.name = moment
             capture.lifetime = .keepAlways
             add(capture)
@@ -373,7 +367,7 @@ final class CamisetasBastiUITests: XCTestCase {
         XCTAssertTrue(event.label.contains("GOOOL"))
         XCTAssertNotEqual(scoreboard.label, beforeScore)
         let goalScore = scoreboard.label
-        let regular = XCTAttachment(screenshot: app.screenshot())
+        let regular = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         regular.name = "Gol y festejo - iPad horizontal"
         regular.lifetime = .keepAlways
         add(regular)
@@ -385,7 +379,7 @@ final class CamisetasBastiUITests: XCTestCase {
         XCTAssertTrue(event.label.contains("GOOOL"))
         XCTAssertEqual(scoreboard.label, goalScore)
         XCTAssertFalse(app.buttons["match.close"].exists)
-        let reduced = XCTAttachment(screenshot: app.screenshot())
+        let reduced = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         reduced.name = "Gol con Reduce Motion - iPad horizontal"
         reduced.lifetime = .keepAlways
         add(reduced)
@@ -394,13 +388,15 @@ final class CamisetasBastiUITests: XCTestCase {
     // MARK: - Accessibility
     
     func testHomeButtonsHaveMinimumSize() {
-        // Dismiss splash
-        app.tap()
-        
-        let jugadorButton = app.buttons["JUGAR 🎨"]
-        XCTAssertTrue(jugadorButton.waitForExistence(timeout: 2))
-        XCTAssertGreaterThanOrEqual(jugadorButton.frame.width, 200)
-        XCTAssertGreaterThanOrEqual(jugadorButton.frame.height, 80)
+        enter()
+        for id in ["friendly", "tournament", "paint", "album", "games"] {
+            let button = app.buttons["home.\(id)"]
+            XCTAssertTrue(button.exists)
+            XCTAssertGreaterThanOrEqual(button.frame.width, 56)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 56)
+        }
+        XCTAssertGreaterThanOrEqual(app.buttons["home.friendly"].frame.width, 200)
+        XCTAssertGreaterThanOrEqual(app.buttons["home.friendly"].frame.height, 68)
     }
 }
 

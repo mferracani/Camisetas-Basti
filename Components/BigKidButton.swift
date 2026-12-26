@@ -68,7 +68,7 @@ struct BigKidButton: View {
                         .font(.system(size: size.fontSize * 1.2))
                 }
                 Text(title)
-                    .font(.custom("Nunito-Black", size: size.fontSize))
+                    .font(Stadium.type(size.fontSize))
                     .tracking(0.5)
             }
             .foregroundColor(variant.fg)

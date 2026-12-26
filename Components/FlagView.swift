@@ -38,7 +38,7 @@ struct FlagView: View {
                 Text("🏆")
                     .font(.system(size: height * 0.34))
                 Text("2026")
-                    .font(.custom("Nunito-Black", size: height * 0.18))
+                    .font(Stadium.type(height * 0.18))
                     .foregroundColor(.white)
             }
         }

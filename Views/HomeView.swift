@@ -1,120 +1,99 @@
 import SwiftUI
 
 struct HomeView: View {
-    @State private var showAlbum = false
-    @State private var showGames = false
-    @State private var showCountries = false
-    @State private var showTournament = false
-    @State private var trophyBounce = false
+    private enum Destination: String, Identifiable {
+        case paint, album, games, tournament, friendly
+        var id: String { rawValue }
+    }
+    @State private var destination: Destination?
 
     var body: some View {
         GeometryReader { geo in
-            ZStack {
-                Color(hex: "#FEF9E7").ignoresSafeArea()
-
-                VStack(spacing: 0) {
-                    HStack {
-                        Spacer()
-                        Button(action: {
-                            SoundManager.shared.playTap()
-                            showGames = true
-                        }) {
-                            Text("🏆")
-                                .font(.system(size: 42))
-                                .frame(width: 72, height: 72)
-                                .background(Circle().fill(Color.white))
-                                .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
-                                .scaleEffect(trophyBounce ? 1.15 : 1.0)
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                        .onAppear {
-                            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
-                                trophyBounce = true
-                            }
-                        }
+            let scale = min(1.2, geo.size.width / 1150, geo.size.height / 790)
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer()
+                HStack(spacing: 10) {
+                    Image(systemName: "tshirt.fill")
+                    Text("CAMISETAS").tracking(3.5)
+                }
+                .font(Stadium.type(max(21, 29 * scale)))
+                .foregroundStyle(.white)
+                .padding(.leading, 8)
+                Text("BASTI")
+                    .font(Stadium.headline(155 * scale))
+                    .tracking(-5 * scale)
+                    .foregroundStyle(Stadium.lime)
+                    .padding(.vertical, -14 * scale)
+                    .padding(.bottom, 32 * scale)
+                VStack(spacing: 14) {
+                    Button { open(.friendly) } label: {
+                        row("PARTIDO RÁPIDO", "gamecontroller.fill")
                     }
-                    .padding(.horizontal, 44)
-                    .padding(.top, 24)
-
-                    HStack(spacing: 64) {
-                        ShirtView(
-                            team: Team(
-                                id: "home-preview",
-                                name: "",
-                                short: "",
-                                home: Kit(pattern: .stripesV, colors: ["#75AADB", "#FFFFFF"]),
-                                away: Kit(pattern: .solid, colors: ["#2C3E50"]),
-                                crest: Crest(shape: .round, text: "CB", colors: ["#FFC93C", "#3D2A1F"])
-                            ),
-                            kit: "home",
-                            size: min(geo.size.height * 0.42, 340),
-                            mode: .color
-                        )
-                        .shadow(color: Color(hex: "#3D2A1F").opacity(0.14), radius: 24, x: 0, y: 18)
-
-                        VStack(alignment: .leading, spacing: 32) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text("CAMISETAS")
-                                    .font(.custom("Nunito-Black", size: min(geo.size.width * 0.055, 76)))
-                                    .foregroundColor(Color(hex: "#3D2A1F"))
-                                Text("BASTI")
-                                    .font(.custom("Nunito-Black", size: min(geo.size.width * 0.055, 76)))
-                                    .foregroundColor(Color(hex: "#FF7B3D"))
-                            }
-
-                            VStack(alignment: .leading, spacing: 22) {
-                                BigKidButton(
-                                    title: "JUGAR",
-                                    icon: "🎨",
-                                    variant: .primary,
-                                    size: .lg,
-                                    action: {
-                                        SoundManager.shared.playTap()
-                                        showCountries = true
-                                    }
-                                )
-
-                                BigKidButton(
-                                    title: "ÁLBUM",
-                                    icon: "📘",
-                                    variant: .secondary,
-                                    size: .md,
-                                    action: {
-                                        SoundManager.shared.playTap()
-                                        showAlbum = true
-                                    }
-                                )
-
-                                BigKidButton(
-                                    title: "SIMULAR TORNEO",
-                                    icon: "🏆",
-                                    variant: .sky,
-                                    size: .md,
-                                    action: {
-                                        SoundManager.shared.playTap()
-                                        showTournament = true
-                                    }
-                                )
-                            }
-                        }
+                    .buttonStyle(StadiumButton(primary: true, height: max(68, 84 * scale), expand: true))
+                    .accessibilityIdentifier("home.friendly")
+                    Button { open(.tournament) } label: {
+                        row("TORNEOS", "trophy.fill")
                     }
-                    .frame(maxWidth: 1100, maxHeight: .infinity)
-                    .padding(.horizontal, 56)
-                    .padding(.bottom, 72)
+                    .buttonStyle(StadiumButton(height: max(68, 84 * scale), expand: true))
+                    .accessibilityIdentifier("home.tournament")
+                }
+                .frame(width: max(322, 380 * scale))
+                Spacer()
+                HStack(spacing: max(24, 44 * scale)) {
+                    shortcut("PINTAR", symbol: "paintbrush.fill", to: .paint)
+                    shortcut("ÁLBUM", symbol: "rectangle.stack.fill", to: .album)
+                    shortcut("JUEGOS", symbol: "puzzlepiece.extension.fill", to: .games)
+                }
+                .padding(.bottom, max(20, 37 * scale))
+            }
+            .padding(.horizontal, 0.072 * geo.size.width)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .background(StadiumBackdrop(cover: true))
+        .statusBarHidden()
+        .accessibilityHidden(destination != nil)
+        .fullScreenCover(item: $destination) { screen in
+            switch screen {
+            case .paint: CountriesView()
+            case .album: AlbumView()
+            case .games: GamesView()
+            case .tournament: TournamentSimulatorView()
+            case .friendly:
+                if let argentina = CAMI_DATA.team(countryId: "wc26", teamId: "sel_argentina"),
+                   let france = CAMI_DATA.team(countryId: "wc26", teamId: "sel_france") {
+                    MatchRoom(home: argentina, away: france, knockout: false)
+                } else {
+                    Button("VOLVER") { destination = nil }.buttonStyle(StadiumButton())
                 }
             }
         }
-        .fullScreenCover(isPresented: $showCountries) {
-            CountriesView()
-        }
-        .fullScreenCover(isPresented: $showAlbum) {
-            AlbumView()
-        }
-        .fullScreenCover(isPresented: $showGames) {
-            GamesView()
-        }
-        .fullScreenCover(isPresented: $showTournament) {
-            TournamentSimulatorView()
+    }
+
+    private func row(_ title: String, _ symbol: String) -> some View {
+        HStack(spacing: 15) {
+            Image(systemName: symbol).frame(width: 32)
+            Text(title)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right").font(Stadium.type(18))
         }
     }
+
+    private func open(_ screen: Destination) {
+        SoundManager.shared.playTap()
+        destination = screen
+    }
+
+    private func shortcut(_ title: String, symbol: String, to screen: Destination) -> some View {
+        Button { open(screen) } label: {
+            Label(title, systemImage: symbol)
+                .font(Stadium.type(18))
+                .foregroundStyle(.white)
+                .frame(minWidth: 76, minHeight: 60)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("home.\(screen.rawValue)")
+    }
 }
+
+#Preview { HomeView() }
