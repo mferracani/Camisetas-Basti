@@ -1,19 +1,20 @@
 # Project State
 
 ## Fase actual
-Primer gol · Gate 3 completo en la rama local. La versión distribuida sigue siendo Libre 1.0.0 (21).
+Primer gol · Gate 3 completo. Fácil y Ambos integrados en `main`. TestFlight confirmó la disponibilidad de 1.0.0 (22) para iPad el 28 de diciembre de 2026 a las 13:37 de Argentina.
 
 ## Primer gol · después de la build 21
 
 - Mati informó que Basti, de cinco años, jugó sin poder marcar. Pidió asistencia para que pueda anotar con un toque, dos acciones comprensibles sin leer y control opcional de ambos equipos según la posesión. La build 21 se había aprobado solo con Libre y cuatro acciones.
-- La rama `codex/feat-primer-gol` parte de `origin/main` en `fc96837`. Gate 1 de [PRD 4.11](../PRD.md#411-primer-gol--revisión-de-la-build-21) cubierto por la aclaración de Mati transmitida después del diagnóstico en el hilo de origen. Pidió continuar con asistencia en Fácil, control de ambos equipos y conservar Normal sin ayudas. Sin autorización para integrar ni distribuir este incremento.
+- La rama `codex/feat-primer-gol` parte de `origin/main` en `fc96837`. Gate 1 de [PRD 4.11](../PRD.md#411-primer-gol--revisión-de-la-build-21) cubierto por la aclaración de Mati transmitida después del diagnóstico en el hilo de origen. Pidió continuar con asistencia en Fácil, control de ambos equipos y conservar Normal sin ayudas.
 - Gate 2 ✅ para [flujos y controles](ux-spec.md#primer-gol). Mati respondió «Sí, apruebo los controles. Implementá el modo Fácil y probalo en el simulador para asegurarte de que Basti pueda hacer goles con los dos equipos».
 - Datos locales y revisión de diseño. Se reutiliza el [contrato de Libre](backend-spec.md) con el mismo ciclo de vida, entradas y resultado. Dificultad y control de ambos son elecciones efímeras de la previa ya descritas en UX. La posesión corresponde al dueño efectivo, sin persistir ni transmitir jugadas. Sin cambios en permisos, progreso ni esquema local. Handoff a SwiftUI, después seguridad y QA.
 - [Diagnóstico de la build 21](primer-gol-base.md). Al avanzar derecho y rematar con potencia de toque corto, el equipo controlado marcó durante el primer minuto en 4 de 600 escenarios sintéticos. Desde 16 m, ningún gol en 200 partidos. Se verificó dos veces sobre la base sin cambios de código.
 - Referencia de la build 21 comprobada en iPad 10 simulado con 28 pruebas unitarias y un recorrido de interfaz. Se revisaron el esquema inicial y la [interfaz en simulador](primer-gol-revision.md).
 - Gate 3 ✅. Motor `8a1a947` y controles `6b89037`. FÁCIL predeterminado, AMBOS opcional, NORMAL disponible. Tiro al apoyar, avance protegido frente al defensor, apoyo para recibir, dos acciones en Fácil, pique al borde de la palanca en Normal. Se preservan la orientación de cámara, los jugadores y la simulación. Ver [guía](../README.md#jugar-en-fácil) y [seguridad](security-review.md).
 - [QA](qa-checklist.md) completada en simuladores iPad 10.ª generación y Pro de 13 pulgadas. Pasaron 135 pruebas unitarias y 22 de interfaz en lotes. Argentina 1–1 Francia en un mismo partido con dos toques de tiro. El ensayo de 600 partidos con equipo fijo dio 600 con gol dentro del minuto, en 670 tiros. En diagonal con AMBOS, 376 de 400 con gol de primer remate. Normal reprodujo la referencia.
-- Handoff a Mati. Evaluar alcance de los botones, identificación de los iconos y disfrute con Basti en el iPad físico tras autorizar la distribución. La rama está lista para revisión. Sin merge, envío a GitHub ni TestFlight en este incremento.
+- Mati autorizó la entrega con «Sí, integrá a main y subí la build 22 a TestFlight así lo pruebo con Basti». Se integró y sincronizó `6cb8557` con GitHub. El 28 de diciembre se subió el archivo firmado del 26 de diciembre sin recompilar ni cambiar el número. Ver [registro de distribución](../TESTFLIGHT.md).
+- Handoff a Mati. Probar Fácil con Ambos en el iPad físico y observar si Basti distingue los botones, alcanza el tiro y puede marcar hacia los dos arcos sin instrucciones.
 
 ## Partidos jugables · 25 de diciembre de 2026
 
