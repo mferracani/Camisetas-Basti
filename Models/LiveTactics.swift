@@ -10,6 +10,9 @@ extension LiveMatch {
 
     mutating func placeForRestart(_ kind: LiveRestart) {
         clearControls()
+        offside = nil
+        offender = nil
+        indirectTaker = nil
         phase = .ready(kind)
         phaseAge = 0
         possessionTime = 0
@@ -17,6 +20,7 @@ extension LiveMatch {
         let side = restartSide
         followPossession(side)
         let spot = restartSpot
+        setPieceView = kind == .freeKick || kind == .penalty ? spot : nil
         let taker: Int
         switch kind {
         case .kickoff:
@@ -50,6 +54,32 @@ extension LiveMatch {
                 let width = (Self.shape[r].y - 34) * (r < 5 ? 0.49 : 0.35)
                 players[i].position = FieldVector(p.side.depth(depth), 34 + width)
             }
+        case .penalty:
+            taker = side.offset + 9
+            for i in players.indices {
+                let p = players[i]
+                if p.keeper {
+                    players[i].position = FieldVector(p.side.depth(0.15), 34)
+                } else {
+                    let role = Double(p.role)
+                    let depth = (p.side == side ? 72.0 : 80.0) + 3 * sin(role * 2.2)
+                    let y = 11 + role * 4.2 + (p.side == side ? 0 : 2)
+                    players[i].position = FieldVector(side.depth(depth), y)
+                }
+            }
+        case .freeKick, .indirect:
+            taker = closest(to: spot, side: side)
+            for i in side.opponent.fieldSlots {
+                let delta = players[i].position - spot
+                if delta.length < 9.15 {
+                    var point = (spot + delta.unit * 9.4).onField(margin: 1)
+                    if (point - spot).length < 9.15 { point = spot + (Self.center - spot).unit * 10 }
+                    if (point - spot).length < 9.15 { point = spot - side.forward * 10 }
+                    players[i].position = point
+                }
+            }
+            let helper = closest(to: spot, side: side, excluding: taker)
+            players[helper].position = (spot + FieldVector(0, spot.y < 34 ? 10 : -10)).onField(margin: 1)
         case .touchline:
             taker = closest(to: spot, side: side)
             let near = closest(to: spot, side: side, excluding: taker)
@@ -70,7 +100,9 @@ extension LiveMatch {
             players[i].facing = player.side.forward
             players[i].heading = player.side == .home ? 0 : .pi
         }
-        let facing = kind == .kickoff || kind == .goalKick ? side.forward : (Self.center - spot).unit
+        let facing: FieldVector
+        if kind == .penalty || kind == .freeKick { facing = (FieldVector(side.targetX, 34) - spot).unit }
+        else { facing = kind == .kickoff || kind == .goalKick || kind == .indirect ? side.forward : (Self.center - spot).unit }
         players[taker].position = (spot - facing * 0.76).onField()
         players[taker].facing = facing
         players[taker].heading = atan2(facing.y, facing.x)
@@ -83,6 +115,11 @@ extension LiveMatch {
 
     mutating func cpuRestart(_ kind: LiveRestart) {
         guard let owner = ball.owner else { return }
+        if kind == .penalty || (kind == .freeKick && cpu.depth(ball.position.x) > 76) {
+            shoot(owner, aim: rng.fraction() < 0.5 ? -0.62 : 0.62, power: 0.42)
+            return
+        }
+        if kind == .indirect { indirectTaker = owner }
         let target = kind == .corner ? cpu.offset + 9 : closest(to: ball.position, side: cpu, excluding: owner)
         let direction = (players[target].position - ball.position).unit
         pass(owner, direction: direction, through: false, high: kind == .corner, restart: kind, requested: target)
@@ -229,6 +266,9 @@ extension LiveMatch {
     }
 
     private func desiredVelocity(_ p: LivePlayer, chaser: Int) -> FieldVector {
+        if pursuit?.slot == p.slot {
+            return ((ball.position - p.position) * 5).limited(9.4)
+        }
         if easy, p.side == human {
             if p.slot == ball.receiver && ball.owner == nil {
                 let lead = min(0.38, (ball.position - p.position).length / 28)
@@ -296,7 +336,8 @@ extension LiveMatch {
             let desired = desiredVelocity(p, chaser: p.side == cpu ? cpuChaser : teammate)
             let isControlled = i == selected
             let isLunging = p.challenge > 0.34
-            let acceleration = isControlled ? (desired.length < 0.05 ? 66.0 : 51) : 28.0
+            let reversing = p.velocity.dot(desired) < 0
+            let acceleration = isControlled ? (desired.length < 0.05 || reversing ? 66.0 : 51) : 28.0
             if isLunging { p.velocity *= 0.94 }
             else { p.velocity += (desired - p.velocity).limited(acceleration * dt) }
             p.position = (p.position + p.velocity * dt).onField(margin: 0.14)
@@ -312,6 +353,16 @@ extension LiveMatch {
             p.challenge = max(0, p.challenge - dt)
             p.kick = max(0, p.kick - dt)
             p.dive = max(0, p.dive - dt)
+            // Start reaching before contact, even on a shot beyond the gloves.
+            if p.keeper, ball.shot, ball.velocity.dot(p.side.forward) < -5,
+               ball.flight > 0.19, p.dive < 0.45 {
+                let arrival = (p.position.x - ball.position.x) / ball.velocity.x
+                let lateral = ball.position.y + ball.velocity.y * arrival - p.position.y
+                if arrival > 0, arrival < 0.17, abs(lateral) > 0.65, abs(lateral) < 4.6 {
+                    p.diveSign = lateral < 0 ? -1 : 1
+                    p.dive = max(p.dive, (0.17 - arrival) * 2.6)
+                }
+            }
             players[i] = p
         }
         // Keep bodies distinct without shoving the controlled player or

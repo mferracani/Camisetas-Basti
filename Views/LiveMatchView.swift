@@ -199,10 +199,14 @@ struct LiveMatchView: View {
                     .font(Stadium.headline(47 * scale)).padding(.horizontal, 28).padding(.vertical, 12)
                     .foregroundStyle(Stadium.lime).background(Stadium.ink.opacity(0.9), in: Capsule())
             } else if p.pending == nil {
-                Text(shoot ? "PATEÁ" : "ATAJÁ")
-                    .font(Stadium.headline(41 * scale))
-                    .shadow(color: .black, radius: 3, y: 2)
-                HStack(spacing: 14 * scale) {
+                HStack(spacing: 8) {
+                    Image(systemName: shoot ? "soccerball" : "hand.raised.fill")
+                        .accessibilityHidden(true)
+                    Text(shoot ? "PATEÁ" : "ATAJÁ")
+                }
+                .font(Stadium.headline(41 * scale))
+                .shadow(color: .black, radius: 3, y: 2)
+                HStack(spacing: 16 * scale) {
                     zone(.left, "IZQUIERDA", "arrow.up.left", scale)
                     zone(.center, "CENTRO", "arrow.up", scale)
                     zone(.right, "DERECHA", "arrow.up.right", scale)
@@ -216,8 +220,11 @@ struct LiveMatchView: View {
     }
 
     private func zone(_ zone: LivePenalties.Zone, _ name: String, _ icon: String, _ scale: CGFloat) -> some View {
-        Button { session.penalty(zone) } label: { Label(name, systemImage: icon) }
-            .buttonStyle(StadiumButton(primary: true, height: max(60, 70 * scale), expand: true))
+        Button { session.penalty(zone) } label: {
+            Image(systemName: icon).font(.system(size: 40, weight: .black))
+                .accessibilityLabel(name)
+        }
+            .buttonStyle(StadiumButton(primary: true, height: max(80, 96 * scale), expand: true))
             .accessibilityIdentifier("live.penalty.\(zone.rawValue)")
     }
 

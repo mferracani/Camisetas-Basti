@@ -55,9 +55,20 @@ struct LiveBall {
 }
 
 enum LiveRestart: Equatable {
-    case kickoff, touchline, corner, goalKick
+    case kickoff, touchline, corner, goalKick, freeKick, penalty, indirect
+    var pauseDuration: Double {
+        switch self {
+        case .indirect: return 1.55
+        case .freeKick, .penalty: return 1
+        default: return 0.72
+        }
+    }
+
     var title: String {
         switch self {
+        case .freeKick: return "TIRO LIBRE"
+        case .penalty: return "PENAL"
+        case .indirect: return "OFFSIDE"
         case .kickoff: return "SAQUE DEL MEDIO"
         case .touchline: return "LATERAL"
         case .corner: return "CÓRNER"
@@ -139,7 +150,7 @@ struct LivePenalties {
 /// Deliberately separate from MatchSimulation. No timeline, future result or
 /// forced scoring chances exist for a live match.
 struct LiveMatch {
-    enum Event: Equatable { case kick, whistle, goal, save, turnover, block, post }
+    enum Event: Equatable { case kick, stoppage, goal, save, turnover, block, post }
     static let step = 1.0 / 60
     static let center = FieldVector(52.5, 34)
     static let halfGoal = 3.66
@@ -167,14 +178,19 @@ struct LiveMatch {
     var cpuPresser = 0
     var cpuLane = 0.0
     var pendingAction: (action: LiveAction, power: Double, expiry: Double)?
+    var offside: OffsideFrame?
+    var offender: Int?
+    var indirectTaker: Int?
+    var pursuit: (slot: Int, until: Double)?
     var penalties = LivePenalties()
     var goals = [MatchGoalEvent]()
     var homeGoals = 0
     var awayGoals = 0
-    var event: Event = .whistle
+    var event: Event = .stoppage
     var eventID = 0
     var lastEventTime = -10.0
     var sequence = 0
+    var setPieceView: FieldVector?
     var cameraTarget = center
     var cameraLead = 0.0
     var lastScorer: Int?
@@ -230,6 +246,7 @@ struct LiveMatch {
     }
 
     mutating func clearControls() {
+        pursuit = nil
         sequence += 1
         input = LiveInput()
         pendingAction = nil
@@ -259,6 +276,7 @@ struct LiveMatch {
             }
             return
         case .goal(let side):
+            for i in [0, 11] { players[i].dive = max(0, players[i].dive - dt) }
             if phaseAge >= 1.65 {
                 if elapsed >= duration - 0.000001 { endRegulation(); return; }
                 restartSide = side.opponent
@@ -267,7 +285,14 @@ struct LiveMatch {
             }
             return
         case .out(let kind):
-            if phaseAge >= 0.72 { placeForRestart(kind) }
+            if kind == .touchline || kind == .corner || kind == .goalKick {
+                ball.position += ball.velocity * dt
+                ball.velocity *= exp(-dt * 5)
+                ball.height = max(0, ball.height + ball.lift * dt)
+                ball.lift -= dt * 9.81
+                cameraTarget += (ball.position - cameraTarget) * (1 - exp(-dt * 5))
+            }
+            if phaseAge >= kind.pauseDuration { placeForRestart(kind) }
             return
         case .ready(let kind):
             if restartSide == human {
@@ -282,6 +307,7 @@ struct LiveMatch {
         case .playing: break
         }
 
+        if phaseAge >= 0.3 { setPieceView = nil }
         playTime += dt
         elapsed = min(duration, elapsed + dt)
         possessionTime += dt
@@ -298,10 +324,19 @@ struct LiveMatch {
         }
         updateTactics(dt)
         movePlayers(dt)
+        if let pursuit {
+            let d = (players[pursuit.slot].position - ball.position).length
+            if ball.owner == nil || playTime >= pursuit.until { self.pursuit = nil }
+            else if d <= 2.05 || (players[pursuit.slot].position - players[selected].position).length < 1.62 {
+                self.pursuit = nil
+                attemptTackle(pursuit.slot, commanded: true)
+                if phase != .playing { return }
+            }
+        }
         moveBall(dt)
         let side = bothTeams ? human : players[ball.owner ?? ball.lastTouch].side
         cameraLead += (side.attackDirection * 3 - cameraLead) * (1 - exp(-dt * 3.6))
-        let subject = ball.position + ball.velocity * 0.12
+        let subject = ball.position + (ball.velocity * 0.15).limited(4.5)
         cameraTarget += (subject - cameraTarget) * (1 - exp(-dt * 6.5))
         if elapsed >= duration - 0.000001, !ball.shot, phase != .goal(.home), phase != .goal(.away) {
             endRegulation()
@@ -311,7 +346,7 @@ struct LiveMatch {
     mutating func beginPlay() {
         phase = .playing
         phaseAge = 0
-        signal(.whistle)
+        signal(.stoppage)
     }
 
     mutating func endRegulation() {
@@ -320,7 +355,7 @@ struct LiveMatch {
         elapsed = duration
         phaseAge = 0
         clearControls()
-        signal(.whistle)
+        signal(.stoppage)
     }
 
     mutating func penalty(_ zone: LivePenalties.Zone) {
@@ -343,6 +378,10 @@ struct LiveMatch {
             return
         }
         if action == .tackle {
+            if let slot = challenger {
+                pursuit = (slot, playTime + 0.85)
+                return
+            }
             guard !attacking, phase == .playing else { return }
             attemptTackle(selected)
             return
@@ -361,7 +400,8 @@ struct LiveMatch {
         } else { restart = nil }
         let direction = input.stick.length > 0.06 ? input.stick.unit : players[selected].facing
         let strength = min(1, max(0, power))
-        if action == .shoot && restart != .touchline {
+        if restart == .indirect { indirectTaker = selected }
+        if restart == .penalty || (action == .shoot && restart != .touchline && restart != .indirect) {
             shoot(selected, aim: direction.y, power: strength)
         } else if restart == .kickoff, action == .pass, input.stick.length <= 0.06 {
             // With no direction at the centre spot, the short restart goes

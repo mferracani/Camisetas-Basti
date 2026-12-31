@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Camisetas_Basti
 
@@ -792,5 +793,156 @@ extension LiveMatchTests {
         session.resume()
         XCTAssertEqual(session.game.input.stick, .zero)
         XCTAssertTrue(session.held.isEmpty)
+    }
+}
+
+extension LiveMatchTests {
+    private func breakaway(_ side: MatchSide, depth: Double = 78) -> LiveMatch {
+        var game = easy(side)
+        game.beginPlay()
+        for i in game.players.indices {
+            game.players[i].position = FieldVector(side.depth(50), 5)
+        }
+        game.players[side.opponent.offset].position = FieldVector(side.depth(104), 34)
+        game.players[side.opponent.offset + 2].position = FieldVector(side.depth(82), 21)
+        game.players[side.offset + 8].position = FieldVector(side.depth(86), 34)
+        game.players[game.selected].position = FieldVector(side.depth(depth), 34)
+        game.ball.position = game.players[game.selected].position + side.forward * 0.7
+        game.possessionTime = 1
+        return game
+    }
+
+    func testOffsideOnlyOnParticipationAtFrozenPositionBothWays() {
+        for side in [MatchSide.home, .away] {
+            var game = breakaway(side)
+            let receiver = side.offset + 8
+            game.perform(.pass)
+            XCTAssertEqual(game.ball.receiver, receiver)
+            XCTAssertEqual(game.phase, .playing)
+            XCTAssertEqual(game.offside?.line, side.depth(82))
+            var intercepted = game
+            intercepted.takeBall(side.opponent.offset + 2)
+            XCTAssertNil(intercepted.offside)
+            XCTAssertEqual(intercepted.phase, .playing)
+            var other = game
+            other.takeBall(side.offset + 7)
+            XCTAssertEqual(other.phase, .playing)
+            game.players[side.opponent.offset + 2].position.x = side.depth(92)
+            advance(&game, frames: 40)
+            XCTAssertEqual(game.phase, .out(.indirect))
+            XCTAssertEqual(game.offender, receiver)
+            XCTAssertEqual(game.restartSpot, game.players[receiver].position)
+            advance(&game, frames: 96)
+            XCTAssertEqual(game.phase, .ready(.indirect))
+            XCTAssertEqual(game.human, side.opponent)
+            game.perform(.pass)
+            XCTAssertFalse(game.ball.shot)
+            XCTAssertEqual(game.phase, .playing)
+        }
+    }
+
+    func testOffsideExemptionsLevelBehindBallAndOwnHalf() {
+        for side in [MatchSide.home, .away] {
+            let receiver = side.offset + 8
+            for kind in [LiveRestart.goalKick, .touchline, .corner] {
+                var game = breakaway(side)
+                game.pass(game.selected, direction: side.forward, through: false, high: false,
+                          restart: kind, requested: receiver)
+                XCTAssertNil(game.offside)
+                game.takeBall(receiver)
+                XCTAssertEqual(game.phase, .playing)
+            }
+            for (depth, line, ball) in [(82.0,82.0,78.0), (86,82,88), (52.5,45,42)] {
+                var game = breakaway(side, depth: ball)
+                game.players[side.opponent.offset + 2].position.x = side.depth(line)
+                game.players[receiver].position.x = side.depth(depth)
+                game.pass(game.selected, direction: side.forward, through: false, high: false, requested: receiver)
+                game.players[receiver].position.x = side.depth(98)
+                game.takeBall(receiver)
+                XCTAssertEqual(game.phase, .playing)
+            }
+        }
+    }
+
+    @MainActor
+    func testBothTeamsShieldStealsOrAwardsOneTapRestart() {
+        for side in [MatchSide.home, .away] {
+            for depth in [78.0, 88.5, 93] {
+                var game = breakaway(side, depth: depth)
+                let defender = side.opponent.offset + 2
+                game.players[defender].position = game.players[game.selected].position - side.forward * 1.34
+                let session = LiveSession(game: game)
+                XCTAssertEqual(session.game.challenger, defender)
+                session.down(.tackle)
+                session.advance(LiveMatch.step)
+                let kind: LiveRestart = depth >= 88.5 ? .penalty : .freeKick
+                XCTAssertEqual(session.game.phase, .out(kind))
+                for _ in 0..<65 { session.advance(LiveMatch.step) }
+                XCTAssertEqual(session.game.phase, .ready(kind))
+                XCTAssertEqual(session.game.human, side)
+                XCTAssertEqual(session.game.ball.position.x, side.depth(kind == .penalty ? 94 : depth))
+                session.down(.shoot)
+                XCTAssertNil(session.charge)
+                XCTAssertTrue(session.game.ball.shot)
+                for _ in 0..<90 { session.advance(LiveMatch.step) }
+                if kind == .penalty { XCTAssertEqual(session.game.phase, .goal(side)) }
+            }
+            var game = breakaway(side)
+            let defender = side.opponent.offset + 2
+            game.players[defender].position = game.ball.position + side.forward
+            game.perform(.tackle)
+            advance(&game, frames: 1)
+            XCTAssertEqual(game.ball.owner, defender)
+            XCTAssertEqual(game.human, side.opponent)
+            XCTAssertEqual(game.phase, .playing)
+        }
+    }
+
+    func testIndirectCannotScoreUntouched() {
+        var game = breakaway(.home)
+        game.indirectTaker = game.selected
+        game.ball = LiveBall(position: .init(104.8, 34), velocity: .init(22, 0), lastTouch: game.selected)
+        game.players[11].position.y = 20
+        advance(&game, frames: 1)
+        XCTAssertEqual(game.phase, .out(.goalKick))
+        XCTAssertTrue(game.goals.isEmpty)
+    }
+
+    func testGoalPCMHasExtendedCelebration() {
+        let wav = MatchSoundscape.wav(.goal)
+        XCTAssertEqual(wav.count, 44 + 24_000 * 54 / 10 * 2)
+        XCTAssertTrue(wav.suffix(24_000).contains { $0 != 0 })
+    }
+}
+
+extension LiveMatchTests {
+    @MainActor
+    func testPlayableRuleScenesFromKickoff() throws {
+        let home = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_argentina"))
+        let away = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_france"))
+        let kits = MatchKitStyle.pair(home: home, away: away)
+        for (kind, frames) in [(LiveRestart.indirect, 430), (.freeKick, 115), (.penalty, 305)] {
+            var game = easy()
+            game.input.stick = kind == .indirect ? FieldVector(1, -0.8).unit * 0.58 : MatchSide.home.forward
+            advance(&game, frames: frames)
+            game.input.stick = .zero
+            advance(&game, frames: kind == .indirect ? 20 : 18)
+            game.perform(kind == .indirect ? .pass : .tackle)
+            for _ in 0..<100 where game.phase == .playing { game.advance(LiveMatch.step) }
+            XCTAssertEqual(game.phase, .out(kind))
+            if kind != .indirect {
+                advance(&game, frames: 63)
+                XCTAssertEqual(game.phase, .ready(kind))
+            }
+            let field = Canvas { [game] context, size in
+                let camera = LiveCamera(size: size, game: game, reduced: false)
+                LivePitch(game: game, kits: kits, camera: camera, reduced: false).draw(&context)
+            }.frame(width: 1180, height: 820)
+            let image = try XCTUnwrap(ImageRenderer(content: field).uiImage)
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "Campo-\(kind)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
     }
 }

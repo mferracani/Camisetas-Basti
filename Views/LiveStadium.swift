@@ -97,10 +97,18 @@ extension LivePitch {
         ctx.fill(polygon([p(x,far,height),p(back,far,height),p(back,near,height),p(x,near,height)]),
                  with: .color(.white.opacity(0.21)))
         var mesh = Path()
+        // Stretch the mesh at the real point of entry, leaving the posts fixed.
+        var impulse = 0.0
+        if !reduced, case .goal(let side) = game.phase, side.targetX == x {
+            impulse = sin(min(1, game.phaseAge / 0.38) * .pi) * exp(-3 * game.phaseAge)
+        }
         for i in 0...18 {
             let y = far + (near-far) * Double(i) / 18
             mesh.move(to: p(x,y,height))
             mesh.addLine(to: p(back,y,height))
+            let lateral = y - game.ball.position.y
+            let stretch = dir * impulse * exp(-0.42 * lateral * lateral)
+            mesh.addLine(to: p(back + stretch, y, height * 0.45))
             mesh.addLine(to: p(back,y))
         }
         for i in 0...7 {

@@ -398,3 +398,12 @@ Próximo paso: **SwiftUI Engineer / Product Manager**
 - [ ] Gaps previos: VoiceOver manual y flujo completo de avance de eliminación directa, no añadidos por este cambio.
 
 Reporte: `.project/match-running-fluidity-2026-09-07.md`. Resultado verificable: `/private/tmp/camisetas-running-fluidity-final.xcresult`. Esto no autoriza publicación ni submit.
+
+## Aprender jugando · candidata 23
+[Plan, comparación y checklist de interfaz](juego-23.md). Mac mini, simulador iPad A16, horizontal, sin pruebas paralelas. Compilación Debug para simulador con CURRENT_PROJECT_VERSION=23. Verificación de tipos Swift 6 para arm64-apple-ios16.0 con SDK de dispositivo y sin DEBUG. Sin firma de distribución, instalación física ni publicación.
+
+- Primera tanda completa de 140 pruebas unitarias en verde. Tras agregar la verificación de escenas desde saque, 42 pruebas LiveMatchTests en verde incluyendo la nueva. Son 141 casos unitarios únicos en lotes, sin sumar dos veces los repetidos.
+- XCUITest sobre la entrada real de partido rápido. Fácil predeterminado, Ambos y Jugar. Gol en ambas direcciones con un toque, atajadas y recuperación con pausa, diagonal con visitante fijo y movimiento reducido, escudo visible al acercarse y cambio de equipo. Capturas de QA locales en build/Juego23.
+- testPlayableRuleScenesFromKickoff usa el motor sin prefijar sanciones ni posiciones. Desde saque con semilla 1, correr 115 o 305 pasos derecho, soltar 18 y tocar quite. La primera jugada genera libre y la segunda penal. Para offside correr 430 pasos a 58 % en dirección (1, −0,8) normalizada, soltar 20 y pasar. Se guardan renders del campo en los adjuntos XCTest.
+- Una corrida intermedia reinició la app de prueba durante el caso diagonal, sin diagnóstico de causa. La tanda de copa también detectó la pérdida del rótulo de rol. Se recuperaron PATEÁ y ATAJÁ junto al símbolo y se volvieron a ejecutar los casos. Sin extrapolar FPS ni respuesta física desde el simulador.
+- Copa con tanda desde el cuadro de clubes, botones direccionales para patear y atajar, resultado del desempate y avance de llave aprobados por testCupPlaysShootoutWithBothRolesAndAdvances. Cinco recorridos distintos de interfaz en total.

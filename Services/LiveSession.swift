@@ -3,7 +3,7 @@ import Foundation
 
 /// Each physical button keeps its identity through changes of possession.
 enum LiveKey: String, CaseIterable {
-    case shoot, through, pass, sprint
+    case shoot, through, pass, sprint, tackle
 }
 
 @MainActor
@@ -17,7 +17,7 @@ final class LiveFrames: ObservableObject {
 final class LiveSession: ObservableObject {
     private struct HUD: Equatable {
         let phase: LivePhase
-        let attacking: Bool
+        let attacking, canTackle: Bool
         let side: MatchSide
         let minute, kicks, eventID: Int
         let animating, notice: Bool
@@ -127,14 +127,14 @@ final class LiveSession: ObservableObject {
             lastEvent = game.eventID
             if sound && started {
                 switch game.event {
-                case .whistle: audio.play(.whistle)
+                case .stoppage: break
                 case .kick, .turnover, .post, .block: audio.play(.kick)
                 case .save: audio.play(.save)
                 case .goal: audio.play(.goal)
                 }
             }
         }
-        let next = HUD(phase: game.phase, attacking: game.attacking, side: game.human, minute: game.minute,
+        let next = HUD(phase: game.phase, attacking: game.attacking, canTackle: game.challenger != nil, side: game.human, minute: game.minute,
                        kicks: game.penalties.kicks.count, eventID: lastEvent,
                        animating: game.penalties.pending != nil, notice: showNotice)
         if stamp != next {
@@ -174,9 +174,12 @@ final class LiveSession: ObservableObject {
         switch key {
         case .sprint: game.input.sprint = true
         case .pass: game.perform(game.attacking ? .pass : .change)
+        case .tackle:
+            game.perform(.tackle)
+            held.remove(.tackle) // The contextual surface leaves the hierarchy immediately.
         case .through where !game.attacking: game.input.press = true
         case .shoot where !game.attacking: game.perform(.tackle)
-        case .shoot where game.easy: game.perform(.shoot)
+        case .shoot where game.easy || game.phase == .ready(.penalty) || game.phase == .ready(.freeKick): game.perform(.shoot)
         case .shoot, .through:
             if charge == nil {
                 charge = key

@@ -798,3 +798,6 @@ La simulación es efímera y 100% local. No agrega persistencia, red, analytics 
 ### Corrección de fluidez (2026-09-07)
 
 `MatchTimelineBuilder` asigna tiempo según desplazamientos, conserva remates/resultados y evita recepciones lejanas artificiales. `MatchMotionTimeline` precalcula velocidad de crucero, curvas de cruce, orientación y zancada; se construye una vez por partido. `MatchPlaybackClock` es efímero, usa CADisplayLink y un único tiempo monotónico para todo el modal. Sin nueva persistencia ni migraciones. Duración normal estable de 110 s dentro del rango aprobado, Reduce Motion 100 s y tanda 70 s. Detalle y evidencia: `.project/match-running-fluidity-2026-09-07.md`.
+
+## Aprender jugando
+Instantánea efímera de línea, balón y posiciones al toque. Conservar hasta intervención, control o reposición. Reusar out y ready para libre, penal e indirecto. Tanda separada. Efectos PCM locales. Sin cambios de esquema. Handoff a SwiftUI.

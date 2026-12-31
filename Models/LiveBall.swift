@@ -26,12 +26,13 @@ extension LiveMatch {
             if assisted {
                 guard !players[i].keeper, delta.length > 2 else { continue }
                 // Prefer a nearby open passing lane, even with a neutral stick.
-                let lane = cpu.fieldSlots.map { slot in
+                var lane = Double.infinity
+                for slot in cpu.fieldSlots {
                     let defender = players[slot].position - ball.position
                     let t = min(1, max(0, defender.dot(delta) / delta.dot(delta)))
-                    return (defender - delta * t).length
-                }.min() ?? 0
-                let cost = abs(delta.length - 12) + (1 - alignment) * 9 + max(0, 2 - lane) * 9
+                    lane = min(lane, (defender - delta * t).length)
+                }
+                let cost = abs(delta.length - 12) + (1 - alignment) * 9 + max(0, 2 - lane) * 12 + (lane < 1.1 ? 28 : 0)
                 if cost < lowest { target = i; lowest = cost }
                 continue
             }
@@ -70,9 +71,12 @@ extension LiveMatch {
         }
         let dist = (aim - ball.position).length
         let loft = high || restart == .touchline
-        let speed = loft ? min(28, max(11, dist / (high ? 1.33 : 0.82))) : min(32, 14.0 + dist * 0.48)
+        // Account for rolling friction so a long assisted pass reaches the run.
+        let assisted = easy && side == human && target != nil
+        let speed = loft ? min(28, max(11, dist / (high ? 1.33 : 0.82))) : assisted ? min(39, 13 + dist * 0.81) : min(32, 14.0 + dist * 0.48)
         let lift = loft ? min(10, 4.905 * dist / speed) : 0
         kick(from, toward: aim, speed: speed, lift: lift, receiver: target, shot: false)
+        if restart == .touchline || restart == .corner || restart == .goalKick { offside = nil }
         if restart == .touchline { ball.height = 1.5 }
         players[from].runUntil = playTime + 2.35
         if side == human {
@@ -112,6 +116,8 @@ extension LiveMatch {
 
     private mutating func kick(_ player: Int, toward point: FieldVector, speed: Double,
                                lift: Double, receiver: Int?, shot: Bool) {
+        pursuit = nil
+        offside = OffsideFrame(game: self, kicker: player)
         let delta = point - ball.position
         let aim = delta.length > 0.01 ? delta.unit : players[player].facing
         players[player].facing = aim
@@ -128,6 +134,14 @@ extension LiveMatch {
     }
 
     mutating func takeBall(_ player: Int) {
+        if let frame = offside, frame.advanced[player] != nil {
+            offender = player
+            stopForRule(.indirect, side: frame.side.opponent, at: players[player].position)
+            return
+        }
+        offside = nil
+        indirectTaker = nil
+        pursuit = nil
         let previous = bothTeams ? human : players[ball.lastTouch].side
         let change = previous != players[player].side
         followPossession(players[player].side)
@@ -160,11 +174,11 @@ extension LiveMatch {
         cpuLane = (rng.fraction() * 2 - 1) * 12
     }
 
-    mutating func attemptTackle(_ defender: Int) {
+    mutating func attemptTackle(_ defender: Int, commanded: Bool = false) {
         guard players[defender].challenge <= 0 else { return }
         let player = players[defender]
         let delta = ball.position - player.position
-        let manual = player.side == human
+        let manual = commanded || player.side == human
         players[defender].challenge = manual ? 0.49 : 0.81
         let reach = easy ? (manual ? 3.5 : 1.05) : (manual ? 2.35 : 1.8)
         let direction = delta.unit
@@ -175,6 +189,14 @@ extension LiveMatch {
             guard players[carrier].side != player.side, !hasKeeperProtection(players[carrier]),
                   possessionTime > (manual ? 0.24 : 0.54) else { return }
             let behind = (player.position - players[carrier].position).dot(players[carrier].facing)
+            // Body first from behind. A ball within a step is still a clean win.
+            if behind < -0.45, delta.length > 1.25,
+               (player.position - players[carrier].position).length <= 1.65 {
+                let spot = players[carrier].position
+                let penalty = player.side.depth(spot.x) <= 16.5 && abs(spot.y - 34) <= 20.16
+                stopForRule(penalty ? .penalty : .freeKick, side: player.side.opponent, at: spot)
+                return
+            }
             if behind < -1.08 && delta.length > 1.25 { return }
             players[carrier].challenge = 0.42
             players[carrier].velocity *= 0.5
@@ -238,6 +260,18 @@ extension LiveMatch {
         if let hit = contact(start: old, travel: travel) {
             ball.position = old + travel * hit.t
             let p = players[hit.slot]
+            // An advanced runner can also actively challenge the opponent who
+            // reaches the pass first. Mere proximity without pursuit is legal.
+            if let frame = offside, p.side != frame.side, let runner = ball.receiver,
+               frame.advanced[runner] != nil, ball.height < 1.5 {
+                let delta = ball.position - players[runner].position
+                if delta.length < 1.5, players[runner].velocity.dot(delta.unit) > 1,
+                   (players[runner].position - p.position).length < 1.8 {
+                    offender = runner
+                    stopForRule(.indirect, side: p.side, at: players[runner].position)
+                    return
+                }
+            }
             if ball.shot && !p.keeper {
                 deflect(hit.slot)
             } else {
@@ -268,6 +302,7 @@ extension LiveMatch {
         var nearest: (slot: Int, t: Double)?
         let lengthSquared = max(0.00001, travel.dot(travel))
         for p in players {
+            if p.slot == indirectTaker { continue }
             if p.slot == ball.lastTouch && ball.flight < 0.34 { continue }
             if players[ball.lastTouch].keeper && ball.flight < 0.24 && p.side != players[ball.lastTouch].side { continue }
             if p.challenge > 0.38 { continue }
@@ -297,9 +332,10 @@ extension LiveMatch {
     }
 
     private mutating func deflect(_ slot: Int) {
+        indirectTaker = nil
         let normal = (ball.position - players[slot].position).unit
         let reflection = ball.velocity - normal * 2 * ball.velocity.dot(normal)
-        ball.velocity = reflection.limited(10.5)
+        ball.velocity = (reflection * 0.48).limited(12)
         ball.lift = 2
         ball.lastTouch = slot
         ball.receiver = nil
@@ -331,6 +367,7 @@ extension LiveMatch {
         if goalLine && ball.owner == nil && ball.height <= 2.57 &&
             ((abs(distance - Self.halfGoal) < 0.13) || (distance < Self.halfGoal && abs(ball.height - 2.44) < 0.13)) {
             ball.position = p - scoring.forward * 0.12
+            ball.lift = abs(ball.height - 2.44) < 0.13 ? -abs(ball.lift) * 0.6 : ball.lift
             ball.velocity.x *= -0.62
             ball.velocity.y *= 0.7
             ball.shot = false
@@ -343,7 +380,8 @@ extension LiveMatch {
         ball.shot = false
         phaseAge = 0
         clearControls()
-        if goalLine, distance < Self.halfGoal, ball.height < 2.44 {
+        offside = nil
+        if indirectTaker == nil, goalLine, distance < Self.halfGoal, ball.height < 2.44 {
             if scoring == .home { homeGoals += 1 } else { awayGoals += 1 }
             goals.append(MatchGoalEvent(minute: minute, side: scoring))
             lastScorer = ball.lastTouch
@@ -364,6 +402,56 @@ extension LiveMatch {
             restartSpot = FieldVector(p.x, p.y < 34 ? 0 : 68)
         }
         ball.position = p
-        signal(.whistle)
+        signal(.stoppage)
+    }
+}
+
+/// Frozen at first contact, independent of later runs, deflections and posts.
+struct OffsideFrame {
+    let side: MatchSide
+    let origin: FieldVector
+    let line: Double
+    let advanced: [Int: FieldVector]
+
+    init(game: LiveMatch, kicker: Int) {
+        let team = game.players[kicker].side
+        side = team
+        origin = game.ball.position
+        var first = 0.0, second = 0.0
+        for p in game.players where p.side != team {
+            let depth = team.depth(p.position.x)
+            if depth > first { second = first; first = depth }
+            else { second = max(second, depth) }
+        }
+        let limit = max(52.5, second, team.depth(origin.x))
+        line = team.depth(limit)
+        var positions = [Int: FieldVector]()
+        for p in game.players where p.side == team && p.slot != kicker && team.depth(p.position.x) > limit {
+            positions[p.slot] = p.position
+        }
+        advanced = positions
+    }
+}
+
+extension LiveMatch {
+    var challenger: Int? {
+        guard bothTeams, phase == .playing, let owner = ball.owner,
+              !hasKeeperProtection(players[owner]), possessionTime > 0.24, pursuit == nil else { return nil }
+        let slot = closest(to: ball.position, side: cpu)
+        return players[slot].challenge <= 0 && (players[slot].position - ball.position).length < 6 ? slot : nil
+    }
+
+    mutating func stopForRule(_ kind: LiveRestart, side: MatchSide, at spot: FieldVector) {
+        restartSide = side
+        restartSpot = kind == .penalty ? FieldVector(side.depth(94), 34) : spot.onField(margin: 0.2)
+        if kind != .indirect { offside = nil }
+        phase = .out(kind)
+        phaseAge = 0
+        ball.velocity = .zero
+        ball.shot = false
+        ball.receiver = nil
+        ball.owner = nil
+        clearControls()
+        signal(.stoppage)
     }
 }

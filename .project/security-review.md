@@ -324,3 +324,6 @@ Handoff: revisión del usuario de la experiencia local, y proceso habitual de re
 ## Delta de reloj y carreras — 2026-09-07
 
 Revisión estática focal del reloj, trayectorias y pruebas: no se agregan red, permisos, servicios externos, identificadores ni datos persistentes. CADisplayLink usa un proxy débil, se pausa al salir de la escena y se invalida al cerrar el modal. `--motion-diagnostics` registra únicamente tiempos de dibujo y progreso técnico agregados dentro de `#if DEBUG`; no está incluido en Release. Kits, catálogo y almacenamiento de progreso quedan intactos. Sin hallazgos de seguridad nuevos en este alcance; no sustituye revisión de distribución ni aprobación de publicación.
+
+## Aprender jugando · candidata 23
+Revisión del cambio desde 513bda1. No se agregaron permisos, servicios, paquetes, analítica, cuentas ni persistencia. Foto de pase significa posiciones y coordenadas efímeras en memoria, sin acceso a cámara. Efectos originales en el banco PCM local, con pausa y silencio existentes. La captura de QA se compila en el target de pruebas. El comparador se ejecuta en la Mac fuera de la app. Sin distribución. Handoff a QA.

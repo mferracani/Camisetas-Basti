@@ -13,8 +13,21 @@ struct LiveCamera {
         let follow = reduced ? 0.42 : 0.68
         let lead = reduced ? 0 : game.cameraLead * sin(.pi * point.x / 105)
         let edge = reduced ? 16 : 12.8 - 3.0 * max(0, (point.y - 44) / 24)
-        focus = FieldVector(max(edge, min(105 - edge, point.x + lead)), 34 + (point.y - 34) * follow)
-        scale = min(size.width / (reduced ? 94 : 66), size.height / (reduced ? 61 : 43))
+        let tracking = FieldVector(max(edge, min(105 - edge, point.x + lead)), 34 + (point.y - 34) * follow)
+        let normal = min(size.width / (reduced ? 94 : 66), size.height / (reduced ? 61 : 43))
+        // Include both goal and taker. Ease back into tracking after the kick.
+        if let spot = game.setPieceView, game.phaseAge < 0.3 || game.phase != .playing {
+            let goal = FieldVector(game.restartSide.targetX, 34)
+            let span = max(48, abs(goal.x - spot.x) + 22, abs(spot.y - 34) * 1.7 + 24)
+            let center = (spot + goal) * 0.5 - game.restartSide.forward * 3
+            let zoom = min(size.width / span, size.height / (span * 0.70))
+            let t = game.phase == .playing ? (reduced ? 1 : pow(game.phaseAge / 0.3, 2)) : 0
+            focus = center + (tracking - center) * t
+            scale = zoom + (normal - zoom) * t
+        } else {
+            focus = tracking
+            scale = normal
+        }
     }
 
     func unit(at y: Double) -> Double {
@@ -88,6 +101,7 @@ struct LivePitch {
                                reduceMotion: reduced, live: p)
         }
         ball(&ctx)
+        ruleMarks(&ctx)
         let active = game.players[game.selected]
         if game.phase == .playing, let anchor = camera.edgeMarker(for: active.position) {
             let target = camera.project(active.position, height: 1.25)
@@ -145,6 +159,49 @@ struct LivePitch {
             ray.move(to: CGPoint(x: foot.x + (end.x - foot.x) * 0.45, y: foot.y + (end.y - foot.y) * 0.45))
             ray.addLine(to: end)
             ctx.stroke(ray, with: .color(Stadium.lime.opacity(0.85)), style: .init(lineWidth: 3, lineCap: .round))
+        }
+    }
+
+    private func ruleMarks(_ ctx: inout GraphicsContext) {
+        func stroke(_ a: FieldVector, _ b: FieldVector, _ color: Color, dashed: Bool = false) {
+            var path = Path()
+            path.move(to: camera.project(a))
+            path.addLine(to: camera.project(b))
+            ctx.stroke(path, with: .color(Stadium.ink.opacity(0.68)), lineWidth: 6)
+            ctx.stroke(path, with: .color(color), style: .init(lineWidth: 3, dash: dashed ? [8, 8] : []))
+        }
+        func badge(_ symbol: String, _ location: FieldVector, _ color: Color) {
+            let pt = camera.project(location, height: 4.8)
+            let rect = CGRect(x: pt.x - 22, y: max(90, pt.y - 22), width: 44, height: 44)
+            ctx.fill(Path(ellipseIn: rect), with: .color(color))
+            ctx.stroke(Path(ellipseIn: rect), with: .color(Stadium.ink), lineWidth: 3)
+            var image = ctx.resolve(Image(systemName: symbol))
+            image.shading = .color(Stadium.ink)
+            ctx.draw(image, in: rect.insetBy(dx: 9, dy: 9))
+        }
+        if let frame = game.offside, let slot = game.offender ?? game.ball.receiver,
+           let point = frame.advanced[slot] {
+            stroke(.init(frame.line, 0), .init(frame.line, 68), Stadium.sun)
+            stroke(frame.origin, point, .white, dashed: true)
+            let mark = camera.project(point)
+            ctx.stroke(Path(ellipseIn: CGRect(x: mark.x - 20, y: mark.y - 10, width: 40, height: 20)),
+                       with: .color(Stadium.sun), lineWidth: 4)
+            badge(game.offender == nil ? "clock.fill" : "flag.fill", point, Stadium.sun)
+            if game.offender != nil {
+                // A safe waiting spot behind the frozen line, mirrored for either goal.
+                let safe = FieldVector(frame.line, point.y) - frame.side.forward * 4
+                badge("checkmark", safe, Stadium.lime)
+                stroke(point, safe, Stadium.lime, dashed: true)
+            }
+        } else if game.phase == .out(.freeKick) || game.phase == .out(.penalty) {
+            badge("bolt.fill", game.ball.position, Stadium.sun)
+        } else if game.phase == .ready(.freeKick) || game.phase == .ready(.penalty) {
+            let goal = FieldVector(game.restartSide.targetX, 34)
+            let start = game.ball.position
+            stroke(start + (goal - start).unit, goal, Stadium.lime, dashed: true)
+            badge("scope", goal, Stadium.lime)
+        } else if let slot = game.pursuit?.slot {
+            badge("shield.fill", game.players[slot].position, Stadium.sun)
         }
     }
 

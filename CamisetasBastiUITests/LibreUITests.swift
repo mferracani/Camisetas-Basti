@@ -382,4 +382,30 @@ extension LibreUITests {
         capture("39 Recupera ARG")
         XCTAssertEqual(app.buttons["live.shoot"].label, "TIRO")
     }
+
+    func testEasyBothContextualTackle() {
+        let app = start(seed: 1)
+        press(app, "home.friendly")
+        press(app, "lineup.both")
+        press(app, "lineup.play")
+        waitForTeam("ARG", in: app)
+        let shield = app.buttons["live.tackle"]
+        XCTAssertFalse(shield.exists)
+        let stick = app.buttons["live.stick"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+        stick.press(forDuration: 0.08, thenDragTo: stick.withOffset(.init(dx: 80, dy: 0)),
+                    withVelocity: .fast, thenHoldForDuration: 4.95)
+        XCTAssertTrue(shield.waitForExistence(timeout: 2))
+        XCTAssertEqual(shield.label, "QUITE")
+        capture("40 Quite")
+        shield.tap()
+        capture("41 Contacto")
+        XCTAssertTrue(app.buttons["live.shoot"].waitForExistence(timeout: 4))
+        capture("42 Reanudación")
+        if !app.buttons["live.pass"].exists {
+            press(app, "live.shoot")
+            XCTAssertTrue(app.staticTexts["¡GOL!"].waitForExistence(timeout: 3))
+        } else {
+            waitForTeam("FRA", in: app)
+        }
+    }
 }

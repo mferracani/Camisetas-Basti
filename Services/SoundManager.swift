@@ -67,7 +67,7 @@ final class SoundManager {
 /// One playback session per match. PCM is shared, AVAudioPlayer state is not.
 @MainActor
 final class MatchSoundscape: ObservableObject {
-    enum Cue: CaseIterable, Sendable { case whistle, kick, goal, cheer, save }
+    enum Cue: CaseIterable, Sendable { case kick, goal, cheer, save }
 
     var lastSample: Double? = 0
     private var playing = false
@@ -76,7 +76,7 @@ final class MatchSoundscape: ObservableObject {
     private var pending: Cue?
 
     // Keep synthesis away from display updates, including the first kickoff.
-    // Only the six small PCM buffers live across matches.
+    // Only the five small PCM buffers live across matches.
     private static let bank = Task.detached(priority: .userInitiated) {
         let effects = Dictionary(uniqueKeysWithValues: Cue.allCases.map { ($0, wav($0)) })
         return (ambience: wav(nil), effects: effects)
@@ -178,14 +178,8 @@ private struct StadiumAudio {
             mix.applause(0.20, count: 60, spread: 0.74)
             mix.stands()
             peak = 0.46
-        case .whistle:
-            mix = StadiumAudio(seconds: 0.92)
-            mix.whistle(0, duration: 0.17, gain: 0.87)
-            mix.whistle(0.245, duration: 0.41, gain: 1)
-            mix.stands()
-            peak = 0.21
         case .goal:
-            mix = StadiumAudio(seconds: 4.20)
+            mix = StadiumAudio(seconds: 5.40)
             mix.crowd(energy: 1.8)
             mix.chant(0.00, duration: 2.46, from: 229, to: 261, gain: 1.24)
             mix.chant(0.12, duration: 3.33, from: 211, to: 182, gain: 1.05)
@@ -193,11 +187,14 @@ private struct StadiumAudio {
             mix.chant(1.12, duration: 1.6, from: 289, to: 270, gain: 0.58)
             mix.chant(1.52, duration: 2.04, from: 190, to: 225, gain: 0.48)
             mix.applause(0.17, count: 460, spread: 3.0)
-            mix.whistle(0.83, duration: 0.28, gain: 0.30)
-            mix.whistle(1.26, duration: 0.48, gain: 0.22)
-            mix.whistle(2.04, duration: 0.29, gain: 0.09)
+            // Net impact, then the nearby stand answers the far end.
+            mix.impact(0, leather: false, gain: 1.5)
+            mix.chant(2.36, duration: 2.3, from: 178, to: 205, gain: 1.15)
+            mix.chant(2.52, duration: 2.4, from: 243, to: 195, gain: 0.74)
+            mix.applause(2.82, count: 380, spread: 2.26)
+            for t in [0.18, 0.44, 0.76, 1.68, 2.25, 2.58, 3.42] { mix.drum(t, gain: 1.8) }
             mix.stands()
-            peak = 0.56
+            peak = 0.74
         case .cheer:
             mix = StadiumAudio(seconds: 2.70)
             mix.crowd(energy: 1.0)
@@ -323,20 +320,6 @@ private struct StadiumAudio {
         }
     }
 
-    private mutating func whistle(_ start: Double, duration: Double, gain: Double) {
-        let first = Int(start / dt)
-        var phase = 0.0
-        var breath = Band(2_590, width: 1_200)
-        for i in first..<min(samples.count, first + Int(duration / dt)) {
-            let t = Double(i - first) * dt
-            let gate = min(1, t / 0.016, (duration - t) / 0.038)
-            let pitch = 2_335 + 165 * gate + 31 * sin(138 * t) + 10 * noise()
-            phase += 2 * Double.pi * pitch * dt
-            let tone = sin(phase) + 0.58 * sin(phase * 1.066) + 0.18 * sin(phase * 2)
-            samples[i] += gain * gate * ((0.78 + 0.22 * sin(208 * t)) * tone + 0.25 * breath.filter(noise()))
-        }
-    }
-
     /// Several short, damped reflections give all sounds the same acoustic space.
     private mutating func stands() {
         for delay in [887, 1_471, 2_129] {
@@ -404,8 +387,6 @@ extension MatchSoundscape {
             }
             if let contact = MatchPresentation.releaseTime(b, duration: duration), crossed(contact) { play(.kick) }
             switch b.action {
-            case .kickoff, .foul, .finalWhistle:
-                if crossed(0.04) { play(.whistle) }
             case let .shot(shooter, outcome):
                 if crossed(MatchPresentation.shotImpactProgress) {
                     if outcome == .goal { play(.goal) }

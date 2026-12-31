@@ -130,3 +130,8 @@ Base 6837138. El pedido de ampliar el juego se trabajó sobre la simulación de 
 - Build 16 cargada a App Store Connect el 2026-09-07 desde `9d780a3`; al cierre de la carga figura procesándose. Reemplaza el bloqueo histórico de firma/documentación de builds 12–15, pero no confirma disponibilidad en TestFlight.
 
 - Build 21 disponible en TestFlight el 25 de diciembre de 2026 desde `1308153`. Sin cambios de grupos de prueba ni envío a revisión pública.
+
+## Aprender jugando · rama basti/juego-23 desde 513bda1
+Mati pidió implementar y probar quite, faltas, tiros de un toque, sonido y offside en el partido existente. Se conservan los flujos aprobados de Primer gol con la ampliación solicitada y la delegación de decisiones de producto. Alcance en PRD 4.12, jerarquía en UX, contrato efímero en backend-spec. Sin autorización de distribución. Handoff a SwiftUI, seguridad y QA.
+
+Implementación local y revisión de seguridad completadas en la rama. QA de simulador y comparación en [juego-23](juego-23.md) y [checklist](qa-checklist.md). Handoff a Mati para revisar la candidata antes de decidir integración, archivo y distribución. Probar en iPad físico que Basti descubre el escudo, identifica la bandera, puede patear sin ayuda y disfruta el volumen del festejo.

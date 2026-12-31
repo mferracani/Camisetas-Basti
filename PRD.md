@@ -1000,3 +1000,6 @@ struct GamesStats: Codable {
 ---
 
 *Documento generado a partir del diseño detectado en `/DISEÑO CAMISETAS/`. Última actualización: 2026-08-22.*
+
+### 4.12 Aprender jugando
+Pedido de Mati para Basti. Mantener Fácil y Ambos, incorporar quite, sancionar el contacto por detrás, enseñar offside al participar y festejar sin silbatos. Tiros libres y penales de un toque. Cambios locales, sin distribución.

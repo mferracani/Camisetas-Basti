@@ -495,3 +495,11 @@ Pedido de Mati: mejorar una visualización que se percibe tosca, poco animada y 
 ### Afinado de carreras — 2026-09-07
 
 Pedido explícito de Mati después de ver la iteración: carreras demasiado rápidas y trabadas. Se mantiene estructura, cámara y kits. La carrera tiene aceleración corta, crucero y frenada, con menos pasos por segundo y curvas laterales para anticipar cruces. Los jugadores de apoyo no se reorganizan a toda velocidad durante un remate. Separación ajustada a la silueta compacta, manteniendo 22 jugadores legibles. Se quitan intercambios redundantes, no goles ni remates; se usa 110 s estables en lugar de sortear velocidad dentro del rango aprobado. Gol/atajada siguen ligados al contacto y al impacto 0.78. El reloj se congela al ir al fondo y retoma sin recuperar tiempo perdido. Reduce Motion conserva sus estados discretos y 100 s. Verificación y handoff: `.project/match-running-fluidity-2026-09-07.md`.
+
+## Aprender jugando · plan de jerarquía
+1. Basti juega sin leer. Primero la pelota y el jugador, luego tiro y dirección del arco.
+2. Mantener encabezado, Stadium.headline para gol y Stadium.type para marcador. Campo y radar sin nuevos textos.
+3. Reusar LiveStick y círculos de LiveControls. Tiro lima, pase hielo y quite sol con escudo y pelota en el tercer hueco cuando se acerca un rival en Ambos.
+4. Mantener escala 8/16/24/32 y centros estables. Reducir acciones al reponer. Penal con tiro único, libre con pase o tiro, indirecto con pase.
+5. Dibujar en LivePitch la foto del pase, línea, marca y bandera porque el radar no indica el instante del toque. Falta con símbolo de contacto y guía al arco.
+6. Tanda con tres direcciones y pelota o manos. Gol con estadio, pausa y silencio respetados. Sin tutorial ni datos remotos.

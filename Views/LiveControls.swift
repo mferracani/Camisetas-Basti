@@ -71,12 +71,22 @@ struct LiveControls: View {
                 .frame(width: scale * 326, height: scale * 315)
             Spacer(minLength: 0)
             ZStack(alignment: .topLeading) {
-                let easy = session.game.easy
-                actionButton(.shoot, diameter: easy ? 160 : 132, minimum: easy ? 120 : 80)
-                    .position(x: 212 * scale, y: (easy ? 129 : 196) * scale)
-                actionButton(.pass, diameter: easy ? 120 : 108, minimum: easy ? 96 : 72)
-                    .position(x: 68 * scale, y: 212 * scale)
-                if !easy {
+                let game = session.game
+                let easy = game.easy
+                let penalty = game.phase == .ready(.penalty)
+                let indirect = game.phase == .ready(.indirect)
+                if !indirect {
+                    actionButton(.shoot, diameter: easy ? 160 : 132, minimum: easy ? 104 : 80)
+                        .position(x: 212 * scale, y: (easy ? 129 : 196) * scale)
+                }
+                if !penalty {
+                    actionButton(.pass, diameter: easy ? 120 : 108, minimum: easy ? 80 : 72)
+                        .position(x: 68 * scale, y: 212 * scale)
+                }
+                if game.challenger != nil && !session.held.contains(.through) {
+                    actionButton(.tackle, diameter: 104, minimum: 68)
+                        .position(x: 64 * scale, y: 64 * scale)
+                } else if !easy && !penalty && !indirect && game.phase != .ready(.freeKick) {
                     actionButton(.through, diameter: 100, minimum: 64)
                         .position(x: 119 * scale, y: 82 * scale)
                 }
@@ -91,9 +101,10 @@ struct LiveControls: View {
         let tip = key.copy(game.attacking, throwIn: throwIn)
         let pressed = session.held.contains(key)
         let main = key == .shoot
-        let color = main ? Stadium.lime : key == .pass ? Stadium.ice : Stadium.sun
+        let tackle = key == .tackle || (main && !game.attacking)
+        let color = tackle ? Stadium.sun : main ? Stadium.lime : key == .pass ? Stadium.ice : Stadium.sun
         let size = max(minimum, diameter * scale)
-        let hint = game.easy && main && game.attacking && !throwIn ? "Tocá para patear al arco" : tip.hint
+        let hint = (game.easy || game.phase == .ready(.freeKick) || game.phase == .ready(.penalty)) && main && game.attacking && !throwIn ? "Tocá para patear al arco" : tip.hint
         return ZStack {
             Circle().fill(color)
                 .overlay(Circle().stroke(Stadium.ink, lineWidth: 4))
@@ -104,7 +115,13 @@ struct LiveControls: View {
                 Circle().stroke(.white, lineWidth: 4).scaleEffect(1.05)
             }
             Group {
-                if game.easy && game.attacking {
+                if tackle {
+                    ZStack {
+                        Image(systemName: "shield.fill").font(.system(size: size * 0.62))
+                        Image(systemName: "soccerball").font(.system(size: size * 0.32))
+                            .foregroundStyle(.white)
+                    }
+                } else if game.easy && game.attacking {
                     if main && !throwIn {
                         ShotSymbol()
                     } else {
@@ -179,6 +196,7 @@ private struct ShotSymbol: View {
 private extension LiveKey {
     func copy(_ attack: Bool, throwIn: Bool) -> (label: String, icon: String, hint: String) {
         switch self {
+        case .tackle: return ("QUITE", "shield.fill", "El rival más cercano intenta sacar la pelota")
         case .shoot where attack && throwIn: return ("SACAR", "arrow.up.forward", "Sacá el lateral")
         case .shoot where attack: return ("TIRO", "scope", "Mantené para cargar y soltá para rematar")
         case .shoot: return ("QUITE", "shield.lefthalf.filled", "Tocá cerca de la pelota")
