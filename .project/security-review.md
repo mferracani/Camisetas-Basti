@@ -327,3 +327,6 @@ Revisión estática focal del reloj, trayectorias y pruebas: no se agregan red, 
 
 ## Aprender jugando · candidata 23
 Revisión del cambio desde 513bda1. No se agregaron permisos, servicios, paquetes, analítica, cuentas ni persistencia. Foto de pase significa posiciones y coordenadas efímeras en memoria, sin acceso a cámara. Efectos originales en el banco PCM local, con pausa y silencio existentes. La captura de QA se compila en el target de pruebas. El comparador se ejecuta en la Mac fuera de la app. Sin distribución. Handoff a QA.
+
+## Tarjetas · candidata 24
+✅ Revisión del cambio desde 00d0a9a. La sanción vive en el jugador del partido actual y se limpia en la revancha. La selección aleatoria tiene semilla propia y solo afecta el juego. No se incorporan permisos, red, persistencia, analítica, SDK ni datos del niño. Capturas de equipos del juego sin información personal. La señal no recibe toques.

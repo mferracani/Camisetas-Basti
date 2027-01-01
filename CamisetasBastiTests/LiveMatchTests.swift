@@ -946,3 +946,184 @@ extension LiveMatchTests {
         }
     }
 }
+
+extension LiveMatchTests {
+    private func contact(_ game: inout LiveMatch, defender: Int, fast: Bool) {
+        let carrier = game.selected
+        let direction = game.players[carrier].side.forward
+        game.players[carrier].facing = direction
+        game.ball.position = game.players[carrier].position + direction * 0.7
+        game.players[defender].position = game.players[carrier].position - direction * 1.34
+        game.players[defender].velocity = fast ? direction * 7 : .zero
+        game.possessionTime = 1
+        game.attemptTackle(defender, commanded: true)
+    }
+
+    func testSanctionsOnlyForFoulsAndNeverConsumeShotRandomness() {
+        var game = breakaway(.home)
+        game.cardRandom = LiveRandom(seed: 31 ^ 0xCA4D)
+        let initial = game.cardRandom.seed
+        var offside = game
+        offside.perform(.pass)
+        advance(&offside, frames: 40)
+        XCTAssertEqual(offside.phase, .out(.indirect))
+        XCTAssertEqual(offside.cardRandom.seed, initial)
+        XCTAssertNil(offside.cardNotice)
+        var clean = game
+        clean.players[13].position = clean.ball.position + .init(0.6, 0)
+        clean.attemptTackle(13, commanded: true)
+        XCTAssertEqual(clean.ball.owner, 13)
+        XCTAssertEqual(clean.cardRandom.seed, initial)
+        XCTAssertNil(clean.cardNotice)
+        let shotSeed = game.rng.seed
+        contact(&game, defender: 13, fast: false)
+        XCTAssertEqual(game.cardNotice, CardNotice(slot: 13, card: .yellow))
+        XCTAssertEqual(game.rng.seed, shotSeed)
+        XCTAssertTrue(game.players[13].active)
+        XCTAssertNil(game.players[game.selected].sanction)
+        var ordinary = breakaway(.home)
+        contact(&ordinary, defender: 13, fast: false)
+        XCTAssertEqual(ordinary.phase, .out(.freeKick))
+        XCTAssertNil(ordinary.cardNotice)
+    }
+
+    func testSeededCardRatesAcrossRealContacts() {
+        let template = breakaway(.home)
+        for fast in [false, true] {
+            var yellows = 0, reds = 0
+            for seed in 1...1000 {
+                var game = template
+                game.cardRandom = LiveRandom(seed: UInt64(seed) ^ 0xCA4D)
+                contact(&game, defender: 13, fast: fast)
+                XCTAssertEqual(game.phase, .out(.freeKick))
+                if game.cardNotice?.card == .yellow { yellows += 1 }
+                if game.cardNotice?.card == .red { reds += 1 }
+            }
+            print("CARDS fast=\(fast) none=\(1000-yellows-reds) yellow=\(yellows) red=\(reds)")
+            XCTAssertEqual(yellows, fast ? 440 : 250, accuracy: 15)
+            XCTAssertEqual(reds, fast ? 60 : 0, accuracy: fast ? 10 : 0)
+        }
+    }
+
+    func testSecondYellowBelongsToSamePlayerAndClearsAtRematch() {
+        for side in [MatchSide.home, .away] {
+            var game = breakaway(side)
+            game.cardRandom = LiveRandom(seed: 12 ^ 0xCA4D)
+            let defender = side.opponent.offset + 9
+            contact(&game, defender: defender, fast: false)
+            XCTAssertEqual(game.cardNotice, CardNotice(slot: defender, card: .yellow))
+            let time = game.elapsed
+            advance(&game, frames: 102)
+            XCTAssertEqual(game.phase, .ready(.freeKick))
+            XCTAssertNil(game.cardNotice)
+            XCTAssertEqual(game.elapsed, time)
+            game.beginPlay()
+            var different = game
+            contact(&different, defender: defender - 1, fast: false)
+            XCTAssertEqual(different.cardNotice?.card, .yellow)
+            XCTAssertTrue(different.players[defender].active)
+            contact(&game, defender: defender, fast: false)
+            XCTAssertEqual(game.cardNotice, CardNotice(slot: defender, card: .secondYellow))
+            XCTAssertFalse(game.players[defender].active)
+            advance(&game, frames: 134)
+            XCTAssertEqual(game.phase, .ready(.freeKick))
+            XCTAssertNil(game.cardNotice)
+            game.perform(.shoot)
+            XCTAssertTrue(game.ball.shot)
+            XCTAssertTrue(easy(side).players.allSatisfy { $0.sanction == nil })
+        }
+    }
+
+    @MainActor
+    func testDirectRedPenaltyPauseAndEasyGoalOnBothSides() {
+        for side in [MatchSide.home, .away] {
+            var game = breakaway(side, depth: 92)
+            game.cardRandom = LiveRandom(seed: 31 ^ 0xCA4D)
+            let defender = side.opponent.offset + 2
+            contact(&game, defender: defender, fast: true)
+            XCTAssertEqual(game.phase, .out(.penalty))
+            XCTAssertEqual(game.cardNotice, CardNotice(slot: defender, card: .red))
+            XCTAssertEqual(game.players.filter { $0.active }.count, 21)
+            let session = LiveSession(game: game)
+            session.pause()
+            session.advance(0.1)
+            XCTAssertEqual(session.game.phaseAge, 0)
+            session.resume()
+            for _ in 0..<102 { session.advance(LiveMatch.step) }
+            XCTAssertEqual(session.game.phase, .ready(.penalty))
+            XCTAssertNil(session.game.cardNotice)
+            XCTAssertEqual(session.game.human, side)
+            session.activate(.shoot)
+            for _ in 0..<80 { session.advance(LiveMatch.step) }
+            XCTAssertEqual(session.game.phase, .goal(side))
+            for _ in 0..<120 { session.advance(LiveMatch.step) }
+            XCTAssertEqual(session.game.human, side.opponent)
+            XCTAssertFalse(session.game.players[defender].active)
+        }
+    }
+
+    @MainActor
+    func testMissingPlayersCannotReturnForRestartContactOffsideOrShootout() {
+        for side in [MatchSide.home, .away] {
+            var game = easy(side)
+            let dismissed = [6, 8, 9, 10].map { side.offset + $0 }
+            for i in dismissed { game.players[i].sanction = .red }
+            for kind in [LiveRestart.kickoff, .penalty, .corner, .touchline, .freeKick, .indirect, .goalKick] {
+                game.restartSide = side
+                game.restartSpot = kind == .corner ? FieldVector(side.targetX, 0) : LiveMatch.center
+                game.placeForRestart(kind)
+                XCTAssertTrue(game.players[game.selected].active)
+                game.perform(.pass)
+                if let receiver = game.ball.receiver { XCTAssertTrue(game.players[receiver].active) }
+                advance(&game, frames: 60)
+                XCTAssertTrue(game.players[game.selected].active)
+            }
+            let order = (0..<7).map { PenaltyScene.slot(LivePlayfield.shooterIndex(game, side: side, kick: 2 * $0)) }
+            XCTAssertEqual(Set(order).count, 7)
+            XCTAssertTrue(order.allSatisfy { game.players[side.offset + $0].active })
+            game = breakaway(side)
+            let defender = side.opponent.offset + 2
+            game.players[defender].sanction = .red
+            game.players[defender].position = FieldVector(side.depth(98), 34)
+            let frame = OffsideFrame(game: game, kicker: game.selected)
+            XCTAssertNotNil(frame.advanced[side.offset + 8])
+            game.takeBall(defender)
+            XCTAssertNotEqual(game.ball.owner, defender)
+            XCTAssertNotEqual(game.closest(to: game.players[defender].position, side: side.opponent), defender)
+        }
+    }
+}
+
+extension LiveMatchTests {
+    @MainActor
+    func testCardVisualsFromSanctionedFouls() throws {
+        let home = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_argentina"))
+        let away = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_france"))
+        let kits = MatchKitStyle.pair(home: home, away: away)
+        for expected in [LiveCard.yellow, .secondYellow, .red] {
+            var game = breakaway(.home)
+            game.cardRandom = LiveRandom(seed: (expected == .red ? 31 : 12) ^ 0xCA4D)
+            if expected == .secondYellow {
+                contact(&game, defender: 13, fast: false)
+                advance(&game, frames: 102)
+                game.beginPlay()
+            }
+            contact(&game, defender: 13, fast: expected == .red)
+            let notice = try XCTUnwrap(game.cardNotice)
+            XCTAssertEqual(notice.card, expected)
+            let scene = ZStack {
+                Canvas { [game] context, size in
+                    let camera = LiveCamera(size: size, game: game, reduced: true)
+                    LivePitch(game: game, kits: kits, camera: camera, reduced: true).draw(&context)
+                }
+                FoulCardView(card: notice.card, team: away, kit: kits.1,
+                             role: game.players[notice.slot].role, scale: 1, reduced: true)
+            }.frame(width: 1024, height: 768)
+            let image = try XCTUnwrap(ImageRenderer(content: scene).uiImage)
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "Card-\(expected)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+}

@@ -8,6 +8,7 @@ struct LiveMatchView: View {
     let finish: (MatchReport) -> Void
     @StateObject private var session: LiveSession
     @State private var confirming = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
     init(home: Team, away: Team, human: MatchSide, knockout: Bool, difficulty: LiveMatch.Difficulty,
@@ -53,12 +54,18 @@ struct LiveMatchView: View {
                         if game.phase == .penalties {
                             penaltyControls(scale)
                         } else {
-                            if !game.easy { callout }
+                            if !game.easy && game.cardNotice == nil { callout }
                             Spacer(minLength: 0)
                             if game.inPlay {
                                 LiveControls(session: session, scale: scale)
                             }
                         }
+                    }
+                    if let notice = game.cardNotice {
+                        let player = game.players[notice.slot]
+                        FoulCardView(card: notice.card, team: team(player.side),
+                                     kit: player.side == .home ? kits.0 : kits.1,
+                                     role: player.role, scale: scale, reduced: reduceMotion)
                     }
                     if case .goal(let side) = game.phase {
                         goal(side, scale: scale)
@@ -311,5 +318,54 @@ struct LiveMatchView: View {
             FootballBadge(crest: team.crest, size: 110 * scale)
             Text(team.name.uppercased()).font(Stadium.type(23 * scale)).lineLimit(1).minimumScaleFactor(0.6)
         }.frame(width: 242 * scale)
+    }
+}
+
+/// One non-interactive referee signal. The shirt uses the kit and roster
+/// number from this match, even when the visitor plays in their home strip.
+struct FoulCardView: View {
+    let card: LiveCard
+    let team: Team
+    let kit: MatchKitStyle
+    let role: Int
+    let scale: CGFloat
+    let reduced: Bool
+    @State private var appeared = false
+
+    private func signal(yellow: Bool, width: CGFloat) -> some View {
+        let color = yellow ? Color.yellow : Color(red: 1, green: 0.22, blue: 0.23)
+        return RoundedRectangle(cornerRadius: width * 0.11, style: .continuous)
+            .fill(color)
+            .overlay {
+                Image(systemName: yellow ? "exclamationmark.triangle.fill" : "rectangle.portrait.and.arrow.right")
+                    .resizable().scaledToFit().frame(width: width * 0.72)
+                    .foregroundStyle(Stadium.ink)
+            }
+            .frame(width: width, height: width * 1.4)
+    }
+
+    var body: some View {
+        let number = kit.number(for: role)
+        HStack(spacing: 16 * scale) {
+            ShirtView(team: team, kit: kit.isHomeKit ? "home" : "away",
+                      size: 120 * scale, mode: .color, matchNumber: number)
+            if card == .secondYellow {
+                HStack(spacing: 8 * scale) {
+                    signal(yellow: true, width: 48 * scale)
+                    signal(yellow: true, width: 48 * scale)
+                }
+                Image(systemName: "arrow.right").font(.largeTitle.bold()).foregroundStyle(.white)
+            }
+            signal(yellow: card == .yellow, width: 112 * scale)
+        }
+        .padding(24 * scale)
+        .background(Stadium.ink.opacity(0.96), in: RoundedRectangle(cornerRadius: 24 * scale))
+        .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
+        .scaleEffect(appeared || reduced ? 1 : 0.88)
+        .onAppear { withAnimation(reduced ? nil : .easeOut(duration: 0.16)) { appeared = true } }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(team.name), número \(number). \(card.description)")
+        .accessibilityIdentifier("live.card")
     }
 }

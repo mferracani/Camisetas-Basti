@@ -408,4 +408,27 @@ extension LibreUITests {
             waitForTeam("FRA", in: app)
         }
     }
+
+    func testEasyCardAndFreeKickFromFriendly() {
+        let app = start(seed: 12)
+        press(app, "home.friendly")
+        press(app, "lineup.both")
+        press(app, "lineup.play")
+        waitForTeam("ARG", in: app)
+        let stick = app.buttons["live.stick"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+        stick.press(forDuration: 0.08, thenDragTo: stick.withOffset(.init(dx: 80, dy: 0)),
+                    withVelocity: .fast, thenHoldForDuration: 1.9)
+        let shield = app.buttons["live.tackle"]
+        XCTAssertTrue(shield.exists)
+        shield.tap()
+        let card = element(app, "live.card")
+        XCTAssertTrue(card.waitForExistence(timeout: 2))
+        XCTAssertTrue(card.label.contains("Amarilla"))
+        capture("43 Amarilla")
+        XCTAssertTrue(app.buttons["live.shoot"].waitForExistence(timeout: 4))
+        XCTAssertFalse(card.exists)
+        XCTAssertTrue(app.buttons["live.pass"].exists)
+        capture("44 Libre")
+        app.buttons["live.shoot"].tap()
+    }
 }

@@ -407,3 +407,19 @@ Reporte: `.project/match-running-fluidity-2026-09-07.md`. Resultado verificable:
 - testPlayableRuleScenesFromKickoff usa el motor sin prefijar sanciones ni posiciones. Desde saque con semilla 1, correr 115 o 305 pasos derecho, soltar 18 y tocar quite. La primera jugada genera libre y la segunda penal. Para offside correr 430 pasos a 58 % en dirección (1, −0,8) normalizada, soltar 20 y pasar. Se guardan renders del campo en los adjuntos XCTest.
 - Una corrida intermedia reinició la app de prueba durante el caso diagonal, sin diagnóstico de causa. La tanda de copa también detectó la pérdida del rótulo de rol. Se recuperaron PATEÁ y ATAJÁ junto al símbolo y se volvieron a ejecutar los casos. Sin extrapolar FPS ni respuesta física desde el simulador.
 - Copa con tanda desde el cuadro de clubes, botones direccionales para patear y atajar, resultado del desempate y avance de llave aprobados por testCupPlaysShootoutWithBothRolesAndAdvances. Cinco recorridos distintos de interfaz en total.
+
+## Tarjetas · candidata 24
+[Plan de jerarquía](ux-spec.md#tarjetas--plan-de-jerarquía). iPad A16 en horizontal. Las dos primeras imágenes son capturas de XCUITest. Las otras son renders SwiftUI de jugadas del motor.
+
+- ✅ 48 LiveMatchTests y 2 pruebas de interfaz sin fallos. Partido rápido → Ambos → Jugar en Fácil. [Amarilla al 8 de Francia](tarjetas-24/43.jpg) → [tiro libre argentino con dos acciones](tarjetas-24/44.jpg). Otro recorrido terminó 1 a 1 con toques simples.
+- ✅ [Advertencia](tarjetas-24/Card-yellow.jpg), [dos amarillas al mismo jugador](tarjetas-24/Card-secondYellow.jpg) y [roja directa](tarjetas-24/Card-red.jpg). Pruebas de infractores distintos, penal y gol a ambos lados, pausa, revancha, equipo reducido, saques, offside y tanda.
+- ✅ Mil contactos comunes con falta dieron 748 sin tarjeta y 252 amarillas. Mil graves dieron 498 sin tarjeta, 442 amarillas y 60 rojas. Semillas repetibles. El quite limpio no consume el sorteo.
+- ✅ scripts/compare-live.sh reprodujo los resultados de la [23](juego-23.md) en las mismas series sin faltas. En 400 casos hubo 400 pases completos y 376 goles. En 1.050 hubo 936 pases completos y 895 goles. Esto mide regresión de pases y tiros, no dificultad tras una roja.
+- ✅ Release sin firma para dispositivo con CURRENT_PROJECT_VERSION=24. Info.plist de com.camisetasbasti.app 1.0.0 (24), familia 2. Registros locales en build/Tarjetas24.
+- ❌ Pendientes iPad físico, comprensión de Basti y VoiceOver real. Sin archivo firmado ni distribución. Comprobar número disponible al autorizar la subida.
+
+### Checklist de composición
+- ✅ Jerarquía y relación. Camiseta y tarjeta centradas durante la interrupción, marcador y pausa visibles. Sin instrucciones escritas.
+- ✅ Espacio y componentes. Grupos de 8 y 16, margen de 24 a escala del partido. Se reutilizan camiseta, dorsal y tinta. Sin botones adicionales.
+- ✅ Estados y movimiento. La señal aparece en 160 ms o sin animación con Reducir movimiento. Dura 1,65 s o 2,2 s para la doble y deja paso a la reposición.
+- ✅ Accesibilidad. Símbolos distintos además del color y etiqueta con equipo, número y sanción. N/A formularios, listas, carga y nuevos objetivos táctiles.

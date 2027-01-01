@@ -503,3 +503,11 @@ Pedido explícito de Mati después de ver la iteración: carreras demasiado ráp
 4. Mantener escala 8/16/24/32 y centros estables. Reducir acciones al reponer. Penal con tiro único, libre con pase o tiro, indirecto con pase.
 5. Dibujar en LivePitch la foto del pase, línea, marca y bandera porque el radar no indica el instante del toque. Falta con símbolo de contacto y guía al arco.
 6. Tanda con tres direcciones y pelota o manos. Gol con estadio, pausa y silencio respetados. Sin tutorial ni datos remotos.
+
+## Tarjetas · plan de jerarquía
+1. Basti tiene que entender quién hizo la falta y si puede seguir. Pausa breve sin pedir una acción.
+2. Mantener marcador y pausa arriba. En el centro del campo, camiseta con dorsal y tarjeta como foco. Volver a la reposición existente.
+3. Reusar ShirtView, Stadium.ink y tipografía de dorsal. No agregar niveles de texto.
+4. Una pieza nueva de arbitraje con símbolos de alerta, dos amarillas y flecha a la roja, o salida directa. No existe esa señal en el catálogo.
+5. Espacios internos de 8 y 16 pt, margen de 24. Contraste de símbolo y color, etiqueta de accesibilidad y sin gestos.
+6. Falta simple conserva el rayo. Tarjeta, pausa, reanudación y movimiento reducido sin sonidos nuevos. La expulsión quita al jugador de campo y radar.

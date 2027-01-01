@@ -55,7 +55,7 @@ struct LiveCamera {
     func pick(_ tap: CGPoint, game: LiveMatch) -> Int? {
         var closest: Int?
         var distance = max(32, scale * 2.2)
-        for slot in game.human.fieldSlots {
+        for slot in game.human.fieldSlots where game.players[slot].active {
             let p = project(game.players[slot].position, height: 1.25)
             let d = hypot(p.x - tap.x, p.y - tap.y)
             if d < distance {
@@ -80,7 +80,7 @@ struct LivePitch {
            game.players[scorer].side == side {
             moment = MatchGoalMoment(scorer: game.players[scorer].ref, age: game.phaseAge, supported: game.bothTeams || side == game.human)
         }
-        for p in game.players.sorted(by: { $0.position.y < $1.position.y }) {
+        for p in game.players.sorted(by: { $0.position.y < $1.position.y }) where p.active {
             let foot = camera.project(p.position)
             guard foot.x >= -50, foot.x <= camera.size.width + 50,
                   foot.y >= -20, foot.y <= camera.size.height + 100 else { continue }
@@ -193,7 +193,7 @@ struct LivePitch {
                 badge("checkmark", safe, Stadium.lime)
                 stroke(point, safe, Stadium.lime, dashed: true)
             }
-        } else if game.phase == .out(.freeKick) || game.phase == .out(.penalty) {
+        } else if game.cardNotice == nil, game.phase == .out(.freeKick) || game.phase == .out(.penalty) {
             badge("bolt.fill", game.ball.position, Stadium.sun)
         } else if game.phase == .ready(.freeKick) || game.phase == .ready(.penalty) {
             let goal = FieldVector(game.restartSide.targetX, 34)

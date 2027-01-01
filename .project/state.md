@@ -1,7 +1,7 @@
 # Project State
 
 ## Fase actual
-Primer gol · Gate 3 completo. Fácil y Ambos integrados en `main`. TestFlight confirmó la disponibilidad de 1.0.0 (22) para iPad el 28 de diciembre de 2026 a las 13:37 de Argentina.
+Tarjetas · candidata local 24 desde la 23 de TestFlight. Ver el último apartado para el estado de QA y distribución.
 
 ## Primer gol · después de la build 21
 
@@ -135,3 +135,8 @@ Base 6837138. El pedido de ampliar el juego se trabajó sobre la simulación de 
 Mati pidió implementar y probar quite, faltas, tiros de un toque, sonido y offside en el partido existente. Se conservan los flujos aprobados de Primer gol con la ampliación solicitada y la delegación de decisiones de producto. Alcance en PRD 4.12, jerarquía en UX, contrato efímero en backend-spec. Sin autorización de distribución. Handoff a SwiftUI, seguridad y QA.
 
 Implementación local y revisión de seguridad completadas en la rama. QA de simulador y comparación en [juego-23](juego-23.md) y [checklist](qa-checklist.md). Handoff a Mati para revisar la candidata antes de decidir integración, archivo y distribución. Probar en iPad físico que Basti descubre el escudo, identifica la bandera, puede patear sin ayuda y disfruta el volumen del festejo.
+
+## Tarjetas · candidata 24
+La 23 se distribuyó desde 00d0a9a con autorización de Mati y confirmación de TestFlight del 31/12/2026 a las 13:03 de Argentina. GitHub main sigue en 513bda1. Pedido de Mati para el partido existente en PRD 4.13. Se reutilizan las aprobaciones de Primer gol, la delegación de decisiones y las instrucciones de incorporar tarjetas sin controles. Rama basti/tarjetas-24. Sin autorización de integrar o subir esta versión. Handoff de UX y contrato local a implementación, revisión y QA.
+
+Implementación y revisión de seguridad completas. [QA y evidencia](qa-checklist.md#tarjetas--candidata-24) con 50 pruebas y compilación Release sin firma. Queda para Mati decidir la subida y probar con Basti si reconoce cuándo el jugador debe salir.

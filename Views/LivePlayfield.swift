@@ -63,8 +63,13 @@ struct LivePlayfield: View {
                                target: target, keeperTarget: gloves)
         let phase = kick == nil ? 0 : p.animation
         let index = p.kicks.count - (phase >= MatchPresentation.shotImpactProgress ? 1 : 0)
-        return PenaltyScene(shot: shot, index: index, phase: phase, kit: side == .home ? kits.0 : kits.1,
+        return PenaltyScene(shot: shot, index: Self.shooterIndex(game, side: side, kick: index), phase: phase, kit: side == .home ? kits.0 : kits.1,
                             reduceMotion: reduced, keeperNumber: (side == .home ? kits.1 : kits.0).number(for: 0))
+    }
+
+    static func shooterIndex(_ game: LiveMatch, side: MatchSide, kick: Int) -> Int {
+        let order = (0..<11).filter { game.players[side.offset + PenaltyScene.slot($0 * 2)].active }
+        return order[(kick / 2) % order.count] * 2 + kick % 2
     }
 
     private func powerMeter(_ key: LiveKey, strength: Double) -> some View {
@@ -105,7 +110,7 @@ struct LivePlayfield: View {
                 lines.addRect(CGRect(x: x, y: field.midY - field.height*0.28, width: field.width*0.16, height: field.height*0.56))
             }
             ctx.stroke(lines, with: .color(.white.opacity(0.57)), lineWidth: 1)
-            for p in game.players where p.slot != game.selected {
+            for p in game.players where p.active && p.slot != game.selected {
                 let ours = p.side == game.human
                 dot(p.position, 3, ours ? Stadium.lime : Stadium.ice, !ours)
             }

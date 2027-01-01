@@ -22,6 +22,24 @@ extension MatchSide {
     func depth(_ x: Double) -> Double { self == .home ? x : 105 - x }
 }
 
+enum LiveCard: Equatable {
+    case yellow, secondYellow, red
+
+    var duration: Double { self == .secondYellow ? 2.2 : 1.65 }
+    var description: String {
+        switch self {
+        case .yellow: return "Amarilla, cuidado"
+        case .secondYellow: return "Dos amarillas, roja, sale de la cancha"
+        case .red: return "Roja, sale de la cancha"
+        }
+    }
+}
+
+struct CardNotice: Equatable {
+    let slot: Int
+    let card: LiveCard
+}
+
 struct LivePlayer {
     let slot: Int
     var position: FieldVector
@@ -34,6 +52,8 @@ struct LivePlayer {
     var kick = 0.0
     var dive = 0.0
     var diveSign = 1.0
+    var sanction: LiveCard?
+    var active: Bool { sanction == nil || sanction == .yellow }
     var runUntil = 0.0
     var side: MatchSide { slot < 11 ? .home : .away }
     var role: Int { slot % 11 }
@@ -162,6 +182,8 @@ struct LiveMatch {
     let knockout: Bool
     let duration: Double
     var rng: LiveRandom
+    var cardRandom: LiveRandom
+    var cardNotice: CardNotice?
     var players: [LivePlayer]
     var ball: LiveBall
     var selected: Int
@@ -219,6 +241,7 @@ struct LiveMatch {
         self.knockout = knockout
         self.duration = duration.isFinite ? max(0.5, duration) : 99
         rng = LiveRandom(seed: seed)
+        cardRandom = LiveRandom(seed: seed ^ 0xCA4D)
         restartSide = human
         selected = human.offset + 9
         ball = LiveBall(position: Self.center, owner: selected, lastTouch: selected)
@@ -292,7 +315,7 @@ struct LiveMatch {
                 ball.lift -= dt * 9.81
                 cameraTarget += (ball.position - cameraTarget) * (1 - exp(-dt * 5))
             }
-            if phaseAge >= kind.pauseDuration { placeForRestart(kind) }
+            if phaseAge >= (cardNotice?.card.duration ?? kind.pauseDuration) { placeForRestart(kind) }
             return
         case .ready(let kind):
             if restartSide == human {
@@ -365,7 +388,7 @@ struct LiveMatch {
     }
 
     mutating func chooseDefender(_ slot: Int) {
-        guard phase == .playing, !attacking, human.fieldSlots.contains(slot) else { return }
+        guard phase == .playing, !attacking, human.fieldSlots.contains(slot), players[slot].active else { return }
         selected = slot
     }
 
@@ -407,7 +430,7 @@ struct LiveMatch {
             // With no direction at the centre spot, the short restart goes
             // to the player standing alongside the taker. Any stick wins.
             pass(selected, direction: direction, through: false, high: false,
-                 restart: restart, requested: human.offset + 6)
+                 restart: restart, requested: available(human, role: 6, excluding: selected))
         } else {
             pass(selected, direction: direction, through: action == .through,
                  high: action == .through && strength >= 0.4, restart: restart)

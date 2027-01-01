@@ -801,3 +801,6 @@ La simulación es efímera y 100% local. No agrega persistencia, red, analytics 
 
 ## Aprender jugando
 Instantánea efímera de línea, balón y posiciones al toque. Conservar hasta intervención, control o reposición. Reusar out y ready para libre, penal e indirecto. Tanda separada. Efectos PCM locales. Sin cambios de esquema. Handoff a SwiftUI.
+
+## Tarjetas
+Estado por jugador y aviso transitorio durante la interrupción. Sorteo independiente del azar deportivo. Se conserva la identidad de cada puesto y se filtran los expulsados. Datos efímeros del partido, sin modificar torneos, perfiles ni guardado.

@@ -1003,3 +1003,6 @@ struct GamesStats: Codable {
 
 ### 4.12 Aprender jugando
 Pedido de Mati para Basti. Mantener Fácil y Ambos, incorporar quite, sancionar el contacto por detrás, enseñar offside al participar y festejar sin silbatos. Tiros libres y penales de un toque. Cambios locales, sin distribución.
+
+### 4.13 Tarjetas
+Mati pidió que de vez en cuando una falta reciba amarilla o roja. Aviso sin lectura, segunda amarilla del mismo jugador implica expulsión. Mantener tiro libre o penal, Fácil y Ambos.

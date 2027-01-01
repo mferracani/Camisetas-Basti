@@ -12,6 +12,7 @@ extension LiveMatch {
         clearControls()
         offside = nil
         offender = nil
+        cardNotice = nil
         indirectTaker = nil
         phase = .ready(kind)
         phaseAge = 0
@@ -24,25 +25,26 @@ extension LiveMatch {
         let taker: Int
         switch kind {
         case .kickoff:
-            taker = side.offset + 9
-            for i in players.indices {
+            taker = available(side, role: 9)
+            for i in players.indices where players[i].active {
                 let p = players[i]
                 let base = Self.shape[p.role]
                 let x = p.side == side ? base.x : min(base.x, 42)
                 players[i].position = FieldVector(p.side.depth(x), base.y)
             }
-            players[side.offset + 6].position = spot + FieldVector(-2 * side.attackDirection, -8)
+            let partner = available(side, role: 6, excluding: taker)
+            players[partner].position = spot + FieldVector(-2 * side.attackDirection, -8)
         case .goalKick:
             taker = side.offset
-            for i in players.indices {
+            for i in players.indices where players[i].active {
                 let p = players[i]
                 let base = Self.shape[p.role]
                 let x = p.side == side ? base.x * 0.85 : min(71, base.x * 1.4)
                 players[i].position = FieldVector(p.side.depth(x), base.y)
             }
         case .corner:
-            taker = side.offset + (spot.y < 34 ? 8 : 10)
-            for i in players.indices {
+            taker = available(side, role: spot.y < 34 ? 8 : 10)
+            for i in players.indices where players[i].active {
                 let p = players[i]
                 let r = p.role
                 let depth: Double
@@ -55,8 +57,8 @@ extension LiveMatch {
                 players[i].position = FieldVector(p.side.depth(depth), 34 + width)
             }
         case .penalty:
-            taker = side.offset + 9
-            for i in players.indices {
+            taker = available(side, role: 9)
+            for i in players.indices where players[i].active {
                 let p = players[i]
                 if p.keeper {
                     players[i].position = FieldVector(p.side.depth(0.15), 34)
@@ -69,7 +71,7 @@ extension LiveMatch {
             }
         case .freeKick, .indirect:
             taker = closest(to: spot, side: side)
-            for i in side.opponent.fieldSlots {
+            for i in side.opponent.fieldSlots where players[i].active {
                 let delta = players[i].position - spot
                 if delta.length < 9.15 {
                     var point = (spot + delta.unit * 9.4).onField(margin: 1)
@@ -85,7 +87,7 @@ extension LiveMatch {
             let near = closest(to: spot, side: side, excluding: taker)
             players[near].position = (spot + FieldVector(7 * side.attackDirection, spot.y < 34 ? 7 : -7)).onField(margin: 2)
         }
-        for i in players.indices {
+        for i in players.indices where players[i].active {
             let player = players[i]
             let delta = player.position - spot
             if i != taker && delta.length < 5 {
@@ -120,7 +122,7 @@ extension LiveMatch {
             return
         }
         if kind == .indirect { indirectTaker = owner }
-        let target = kind == .corner ? cpu.offset + 9 : closest(to: ball.position, side: cpu, excluding: owner)
+        let target = kind == .corner ? available(cpu, role: 9, excluding: owner) : closest(to: ball.position, side: cpu, excluding: owner)
         let direction = (players[target].position - ball.position).unit
         pass(owner, direction: direction, through: false, high: kind == .corner, restart: kind, requested: target)
     }
@@ -164,14 +166,14 @@ extension LiveMatch {
                 (possessionTime > 0.92 && rng.fraction() < 0.12) else { return }
         var best: Int?
         var bestValue = -Double.infinity
-        for i in cpu.fieldSlots where i != owner {
+        for i in cpu.fieldSlots where i != owner && players[i].active {
             let target = players[i].position
             let delta = target - point
             let forward = delta.dot(cpu.forward)
             guard delta.length > 4, delta.length < 43, forward > -14 else { continue }
             var gap = 20.0
             var lane = 20.0
-            for j in human.fieldSlots {
+            for j in human.fieldSlots where players[j].active {
                 let other = players[j].position - point
                 gap = min(gap, (other - delta).length)
                 let t = other.dot(delta) / max(0.01, delta.dot(delta))
@@ -227,7 +229,7 @@ extension LiveMatch {
             if line < 2 {
                 var distance = 18.0
                 var mark = FieldVector(team.depth(x), y)
-                for j in team.opponent.fieldSlots where j != ball.owner {
+                for j in team.opponent.fieldSlots where j != ball.owner && players[j].active {
                     let d = (players[j].position - FieldVector(team.depth(x), y)).length
                     if d < distance { distance = d; mark = players[j].position }
                 }
@@ -331,7 +333,7 @@ extension LiveMatch {
         // takes the manual input branch in desiredVelocity, even if nearest.
         let teammate = (ball.owner == nil && !ball.shot && ball.receiver == nil) || (easy && !attacking && ball.owner != nil)
             ? closest(to: destination, side: human) : -1
-        for i in players.indices {
+        for i in players.indices where players[i].active {
             var p = players[i]
             let desired = desiredVelocity(p, chaser: p.side == cpu ? cpuChaser : teammate)
             let isControlled = i == selected
@@ -367,8 +369,8 @@ extension LiveMatch {
         }
         // Keep bodies distinct without shoving the controlled player or
         // moving the owner away from the ball during a challenge.
-        for a in 0..<21 {
-            for b in (a + 1)..<22 {
+        for a in 0..<21 where players[a].active {
+            for b in (a + 1)..<22 where players[b].active {
                 let delta = players[a].position - players[b].position
                 guard abs(delta.x) < 2.6, abs(delta.y) < 2.6 else { continue }
                 let minimum = players[a].side == players[b].side ? 2.55 : 1.52
