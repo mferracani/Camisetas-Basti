@@ -991,7 +991,7 @@ extension LiveMatchTests {
         let template = breakaway(.home)
         for fast in [false, true] {
             var yellows = 0, reds = 0
-            for seed in 1...1000 {
+            for seed in 1...5000 {
                 var game = template
                 game.cardRandom = LiveRandom(seed: UInt64(seed) ^ 0xCA4D)
                 contact(&game, defender: 13, fast: fast)
@@ -999,16 +999,16 @@ extension LiveMatchTests {
                 if game.cardNotice?.card == .yellow { yellows += 1 }
                 if game.cardNotice?.card == .red { reds += 1 }
             }
-            print("CARDS fast=\(fast) none=\(1000-yellows-reds) yellow=\(yellows) red=\(reds)")
-            XCTAssertEqual(yellows, fast ? 440 : 250, accuracy: 15)
-            XCTAssertEqual(reds, fast ? 60 : 0, accuracy: fast ? 10 : 0)
+            print("CARDS fast=\(fast) none=\(5000-yellows-reds) yellow=\(yellows) red=\(reds)")
+            XCTAssertEqual(yellows, fast ? 1000 : 500, accuracy: 15)
+            XCTAssertEqual(reds, fast ? 50 : 0, accuracy: fast ? 10 : 0)
         }
     }
 
     func testSecondYellowBelongsToSamePlayerAndClearsAtRematch() {
         for side in [MatchSide.home, .away] {
             var game = breakaway(side)
-            game.cardRandom = LiveRandom(seed: 12 ^ 0xCA4D)
+            game.cardRandom = LiveRandom(seed: 63 ^ 0xCA4D)
             let defender = side.opponent.offset + 9
             contact(&game, defender: defender, fast: false)
             XCTAssertEqual(game.cardNotice, CardNotice(slot: defender, card: .yellow))
@@ -1025,6 +1025,10 @@ extension LiveMatchTests {
             contact(&game, defender: defender, fast: false)
             XCTAssertEqual(game.cardNotice, CardNotice(slot: defender, card: .secondYellow))
             XCTAssertFalse(game.players[defender].active)
+            XCTAssertEqual(game.totals(side.opponent).yellow, 2)
+            XCTAssertEqual(game.totals(side.opponent).red, 1)
+            game.attemptTackle(defender, commanded: true)
+            XCTAssertEqual(game.bookings.count, 2)
             advance(&game, frames: 134)
             XCTAssertEqual(game.phase, .ready(.freeKick))
             XCTAssertNil(game.cardNotice)
@@ -1038,7 +1042,7 @@ extension LiveMatchTests {
     func testDirectRedPenaltyPauseAndEasyGoalOnBothSides() {
         for side in [MatchSide.home, .away] {
             var game = breakaway(side, depth: 92)
-            game.cardRandom = LiveRandom(seed: 31 ^ 0xCA4D)
+            game.cardRandom = LiveRandom(seed: 33 ^ 0xCA4D)
             let defender = side.opponent.offset + 2
             contact(&game, defender: defender, fast: true)
             XCTAssertEqual(game.phase, .out(.penalty))
@@ -1102,7 +1106,7 @@ extension LiveMatchTests {
         let kits = MatchKitStyle.pair(home: home, away: away)
         for expected in [LiveCard.yellow, .secondYellow, .red] {
             var game = breakaway(.home)
-            game.cardRandom = LiveRandom(seed: (expected == .red ? 31 : 12) ^ 0xCA4D)
+            game.cardRandom = LiveRandom(seed: (expected == .red ? 33 : 63) ^ 0xCA4D)
             if expected == .secondYellow {
                 contact(&game, defender: 13, fast: false)
                 advance(&game, frames: 102)
@@ -1125,5 +1129,82 @@ extension LiveMatchTests {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
+    }
+}
+
+extension LiveMatchTests {
+    @MainActor
+    func testBenchKeepsPersonalBookingsAndPossession() throws {
+        let team = try XCTUnwrap(CAMI_DATA.team(countryId: "wc26", teamId: "sel_argentina"))
+        for side in [MatchSide.home, .away] {
+            var g = LiveMatch(human: side, knockout: false, seed: 63, difficulty: .easy, bothTeams: true)
+            let slot = g.selected
+            g.record(.yellow, forSlot: slot)
+            g.cardNotice = nil
+            let s = LiveSession(game: g)
+            XCTAssertFalse(s.substitute(team, side: side, role: 9, reserve: 14))
+            s.pause()
+            XCTAssertFalse(s.substitute(team, side: side, role: 9, reserve: 11))
+            XCTAssertTrue(s.substitute(team, side: side, role: 9, reserve: 14))
+            XCTAssertFalse(s.substitute(team, side: side, role: 8, reserve: 14))
+            XCTAssertEqual(s.game.bookings.first?.rosterIndex, 9)
+            XCTAssertEqual(s.game.totals(side).yellow, 1)
+            XCTAssertNil(s.game.players[slot].sanction)
+            XCTAssertEqual(s.game.identity(slot), 14)
+            XCTAssertEqual(s.game.ball.owner, slot)
+            XCTAssertEqual(s.game.players[slot].position, g.players[slot].position)
+            s.resume()
+            XCTAssertTrue(s.canPlay)
+            var next = s.game
+            next.record(.red, forSlot: slot)
+            XCTAssertEqual(next.bookings.last?.rosterIndex, 14)
+            XCTAssertEqual(next.totals(side).red, 1)
+            XCTAssertEqual(next.totals(side.opponent).red, 0)
+            XCTAssertFalse(next.substitute(MatchRoster.squads[team.id]!, side: side, role: 9, reserve: 15))
+        }
+    }
+
+    func testEachReserveOnceAndNoCrossTeamChange() throws {
+        let roster = try XCTUnwrap(MatchRoster.squads["sel_argentina"])
+        var g = match()
+        XCTAssertFalse(g.substitute(roster, side: .away, role: 0, reserve: 11))
+        for i in 0..<5 {
+            XCTAssertTrue(g.substitute(roster, side: .home, role: i, reserve: 11 + i))
+            XCTAssertEqual(Set((0..<11).map { g.identity($0) }).count, 11)
+        }
+        XCTAssertTrue(g.changes.bench(roster, side: .home).isEmpty)
+        XCTAssertFalse(g.substitute(roster, side: .home, role: 2, reserve: 13))
+    }
+}
+
+extension LiveMatchTests {
+    func testFifthDismissalIsSuppressedButFreeKickStillAwarded() {
+        for side in [MatchSide.home, .away] {
+            var game = breakaway(side)
+            for i in 3...6 {
+                game.players[side.opponent.offset + i].sanction = .red
+            }
+            game.cardRandom = LiveRandom(seed: 33 ^ 0xCA4D)
+            contact(&game, defender: side.opponent.offset + 2, fast: true)
+            XCTAssertEqual(game.phase, .out(.freeKick))
+            XCTAssertTrue(game.bookings.isEmpty)
+            XCTAssertEqual(game.players.filter { $0.side == side.opponent && $0.active }.count, 7)
+        }
+    }
+
+    func testIncomingPlayerGetsOwnFirstYellow() throws {
+        let roster = try XCTUnwrap(MatchRoster.squads["sel_france"])
+        var g = breakaway(.home)
+        g.cardRandom = LiveRandom(seed: 63 ^ 0xCA4D)
+        contact(&g, defender: 13, fast: false)
+        XCTAssertFalse(g.substitute(roster, side: .away, role: 2, reserve: 12))
+        advance(&g, frames: 102)
+        XCTAssertTrue(g.substitute(roster, side: .away, role: 2, reserve: 12))
+        g.beginPlay()
+        contact(&g, defender: 13, fast: false)
+        XCTAssertEqual(g.bookings.map { $0.rosterIndex }, [2, 12])
+        XCTAssertEqual(g.totals(.away).yellow, 2)
+        XCTAssertEqual(g.totals(.away).red, 0)
+        XCTAssertTrue(g.players[13].active)
     }
 }

@@ -2399,7 +2399,7 @@ private final class MatchReader: ObservableObject {
     func stop() { voice.stopSpeaking(at: .immediate) }
 }
 
-private struct MatchBench: View {
+struct MatchBench: View {
     let home: Team
     let away: Team
     let changes: MatchChanges
@@ -2409,6 +2409,8 @@ private struct MatchBench: View {
     @State var side: MatchSide
     @State var out: Int?
     @State var incoming: Int?
+    var live: LiveMatch? = nil
+    var speaks = true
     @StateObject private var reader = MatchReader()
 
     private let navy = Color(hex: "#102B3C")
@@ -2427,7 +2429,7 @@ private struct MatchBench: View {
     var body: some View {
         VStack(spacing: 14) {
             HStack(spacing: 12) {
-                ForEach([MatchSide.home, .away], id: \.self) { s in
+                ForEach(live.map { $0.bothTeams ? [.home, .away] : [$0.human] } ?? [MatchSide.home, .away], id: \.self) { s in
                     let club = s == .home ? home : away
                     Button {
                         side = s
@@ -2437,12 +2439,15 @@ private struct MatchBench: View {
                     } label: {
                         HStack {
                             FootballBadge(crest: club.crest, size: 32)
+                            if s == side { Image(systemName: "checkmark.circle.fill") }
                             Text(club.name.uppercased()).lineLimit(1).minimumScaleFactor(0.5)
                         }
                         .padding(.horizontal, 14).frame(height: 52)
                         .foregroundStyle(side == s ? navy : .white)
                         .background(side == s ? gold : Color.white.opacity(0.12), in: Capsule())
                     }
+                    .accessibilityIdentifier(s == .home ? "bench.home" : "bench.away")
+                    .accessibilityAddTraits(s == side ? .isSelected : [])
                 }
                 Spacer(minLength: 0)
                 Button(action: close) {
@@ -2489,19 +2494,19 @@ private struct MatchBench: View {
                         Text("ENTRA  " + roster[incoming].name).foregroundStyle(mint)
                     } else { Text(out == 0 ? "ELEGÍ OTRO ARQUERO" : "ELEGÍ UN SUPLENTE") }
                 } else {
-                    Label("TOCÁ PARA ESCUCHAR", systemImage: "speaker.wave.2.fill")
+                    if live == nil { Label("TOCÁ PARA ESCUCHAR", systemImage: "speaker.wave.2.fill") }
                 }
                 Spacer(minLength: 0)
                 Button {
                     if let out, let incoming { confirm(side, out, incoming) }
                 } label: {
-                    Label("HACER CAMBIO", systemImage: "arrow.left.arrow.right")
+                    Label("HACER CAMBIO", systemImage: "checkmark.circle.fill")
                         .padding(.horizontal, 20).frame(height: 58)
                         .foregroundStyle(navy).background(ready ? mint : Color.gray, in: Capsule())
                 }
                 .disabled(!ready).accessibilityIdentifier("bench.confirm")
             }
-            .lineLimit(1).minimumScaleFactor(0.55)
+            .lineLimit(1).minimumScaleFactor(0.6)
         }
         .padding(20)
         .frame(maxWidth: 1150, maxHeight: 720)
@@ -2522,12 +2527,15 @@ private struct MatchBench: View {
 
     private func card(_ player: MatchFootballer, _ i: Int, onField: Bool) -> some View {
         let selected = onField ? out == i : incoming == i
-        let available = onField || out.map { ($0 == 0) == (i == 11) } == true
+        let sanction = onField ? live?.players[side.offset + i].sanction : nil
+        let sentOff = sanction == .red || sanction == .secondYellow
+        let compatible = bench.contains { ($0 == 11) == (i == 0) }
+        let available = onField ? !sentOff && (live == nil || compatible) : out.map { ($0 == 0) == (i == 11) } == true
         let tint = onField ? gold : mint
         let kit = style
         let keeper = onField ? i == 0 : i == 11
         return Button {
-            reader.say(player.name)
+            if speaks { reader.say(player.name) }
             if onField {
                 out = i
                 incoming = nil
@@ -2542,19 +2550,27 @@ private struct MatchBench: View {
                     }
                     .frame(width: 44, height: 40)
                     .mask(Image(systemName: "tshirt.fill").resizable().scaledToFit())
-                    Text(String(player.number)).font(.system(size: 16, weight: .black, design: .rounded))
+                    Text(String(player.number)).font(Stadium.type(24))
                         .foregroundStyle(.white).padding(.horizontal, 3).background(navy, in: RoundedRectangle(cornerRadius: 4))
                 }
-                Text(player.name).font(.system(size: 18, weight: .black, design: .rounded))
-                    .lineLimit(1).minimumScaleFactor(0.52).frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: selected ? "checkmark.circle.fill" : "speaker.wave.2.fill").font(.system(size: 14))
+                Text(player.name.uppercased()).font(Stadium.type(18))
+                    .lineLimit(1).minimumScaleFactor(0.62).frame(maxWidth: .infinity, alignment: .leading)
+                if sanction != nil {
+                    RoundedRectangle(cornerRadius: 2).fill(sentOff ? Color.red : Color.yellow)
+                        .frame(width: 14, height: 20)
+                        .overlay { if sentOff { Image(systemName: "xmark").font(Stadium.type(12)) } }
+                }
+                Image(systemName: selected ? "checkmark.circle.fill" : (speaks ? "speaker.wave.2.fill" : "circle")).font(.system(size: 16))
             }
             .padding(.horizontal, 9).frame(height: 54)
             .foregroundStyle(selected ? navy : .white)
             .background(selected ? tint : Color.white.opacity(available ? 0.15 : 0.07), in: RoundedRectangle(cornerRadius: 14))
             .contentShape(Rectangle())
         }
-        .accessibilityLabel("\(player.number) \(player.name)")
+        .disabled(sentOff || (live != nil && (!available || bench.isEmpty)))
+        .opacity(sentOff ? 0.55 : 1)
+        .accessibilityLabel("\(player.number) \(player.name) " + (sanction?.description ?? ""))
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("bench.\(onField ? "out" : "in").\(i)")
     }
 }

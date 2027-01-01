@@ -1,7 +1,7 @@
 # Project State
 
 ## Fase actual
-Tarjetas · candidata local 24 desde la 23 de TestFlight. Ver el último apartado para el estado de QA y distribución.
+Cambios · 25 con QA de simulador completo. Ver el último apartado.
 
 ## Primer gol · después de la build 21
 
@@ -140,3 +140,8 @@ Implementación local y revisión de seguridad completadas en la rama. QA de sim
 La 23 se distribuyó desde 00d0a9a con autorización de Mati y confirmación de TestFlight del 31/12/2026 a las 13:03 de Argentina. GitHub main sigue en 513bda1. Pedido de Mati para el partido existente en PRD 4.13. Se reutilizan las aprobaciones de Primer gol, la delegación de decisiones y las instrucciones de incorporar tarjetas sin controles. Rama basti/tarjetas-24. Sin autorización de integrar o subir esta versión. Handoff de UX y contrato local a implementación, revisión y QA.
 
 Implementación y revisión de seguridad completas. [QA y evidencia](qa-checklist.md#tarjetas--candidata-24) con 50 pruebas y compilación Release sin firma. Queda para Mati decidir la subida y probar con Basti si reconoce cuándo el jugador debe salir.
+
+## Cambios · 25
+24 distribuida en TestFlight desde 0ca47fd el 31/12. GitHub en 513bda1, ancestro directo de la serie. Rama basti/cambios-25. Pedido y delegación de decisiones de Mati para PRD 4.14 sobre el partido aprobado. Pasar de UX y contrato a implementación, seguridad y QA antes de integrar y distribuir.
+
+Implementación y seguridad completas. [QA](cambios-25.md) aprobada en simulador. Autorizada la integración de la serie y carga 25 a TestFlight por Mati. App Store pendiente de acreditar derechos y sesión de distribución.

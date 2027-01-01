@@ -184,6 +184,45 @@ struct LiveMatch {
     var rng: LiveRandom
     var cardRandom: LiveRandom
     var cardNotice: CardNotice?
+    private(set) var changes = MatchChanges()
+    struct Booking {
+        let side: MatchSide
+        let rosterIndex: Int
+        let card: LiveCard
+    }
+    private(set) var bookings = [Booking]()
+
+    func identity(_ slot: Int) -> Int {
+        let player = players[slot]
+        return changes.history.last { $0.side == player.side && $0.slot == player.role }?.substitute ?? player.role
+    }
+
+    mutating func record(_ card: LiveCard, forSlot slot: Int) {
+        bookings.append(Booking(side: players[slot].side, rosterIndex: identity(slot), card: card))
+        players[slot].sanction = card
+        cardNotice = CardNotice(slot: slot, card: card)
+    }
+
+    func totals(_ side: MatchSide) -> (yellow: Int, red: Int) {
+        var result = (yellow: 0, red: 0)
+        for entry in bookings where entry.side == side {
+            if entry.card != .red { result.yellow += 1 }
+            if entry.card != .yellow { result.red += 1 }
+        }
+        return result
+    }
+
+    // A tactical slot, including its position and ball references, stays put.
+    mutating func substitute(_ roster: [MatchFootballer], side: MatchSide, role: Int, reserve: Int) -> Bool {
+        let slot = side.offset + role
+        guard inPlay, bothTeams || side == human, (0..<11).contains(role),
+              roster.count >= 11, players[slot].active,
+              changes.replace(roster, side: side, slot: role, substitute: reserve, time: elapsed)
+        else { return false }
+        players[slot].sanction = nil
+        clearControls()
+        return true
+    }
     var players: [LivePlayer]
     var ball: LiveBall
     var selected: Int

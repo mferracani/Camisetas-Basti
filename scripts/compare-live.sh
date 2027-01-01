@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-cp scripts/CompareLive.swift "$work/main.swift"
-base=513bda1aa9d46b2872cbd69bfafaa4a5d8867d75
+cp "${SCENARIOS:-scripts/CompareLive.swift}" "$work/main.swift"
+base=${BASE:-513bda1aa9d46b2872cbd69bfafaa4a5d8867d75}
 # Extract the actual shared value types without building the SwiftUI host.
 {
   echo 'import Foundation'
@@ -16,6 +16,7 @@ base=513bda1aa9d46b2872cbd69bfafaa4a5d8867d75
   echo '}'
   git show "$base:Models/MatchSimulation.swift" |
     sed -n '/^struct MatchPlayerRef:/,/^}/p; /^extension MatchSide {/,/^}/p'
+  sed -n '/^struct MatchFootballer:/,/^}/p; /^struct MatchChanges {/,/^}/p' Models/MatchSimulation.swift
   echo 'enum MatchPresentation {'
   git show "$base:Models/MatchPresentation.swift" | grep 'static let shotImpactProgress ='
   echo '}'

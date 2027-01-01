@@ -804,3 +804,6 @@ Instantánea efímera de línea, balón y posiciones al toque. Conservar hasta i
 
 ## Tarjetas
 Estado por jugador y aviso transitorio durante la interrupción. Sorteo independiente del azar deportivo. Se conserva la identidad de cada puesto y se filtran los expulsados. Datos efímeros del partido, sin modificar torneos, perfiles ni guardado.
+
+## Cambios · 25
+MatchChanges local por partido. El rol táctico sigue en el mismo índice y la identidad de plantel cambia. Cada tarjeta conserva lado, índice de plantel e infracción en memoria. Sin persistencia ni servicios nuevos.

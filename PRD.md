@@ -1006,3 +1006,6 @@ Pedido de Mati para Basti. Mantener Fácil y Ambos, incorporar quite, sancionar 
 
 ### 4.13 Tarjetas
 Mati pidió que de vez en cuando una falta reciba amarilla o roja. Aviso sin lectura, segunda amarilla del mismo jugador implica expulsión. Mantener tiro libre o penal, Fácil y Ambos.
+
+## 4.14 Cambios y marcador
+Mati pide totales de amonestaciones y expulsiones por equipo, tarjetas ocasionales y sustituciones en pausa segura para ambos equipos. Conservar Fácil, Ambos, reposiciones y sanciones personales. Se autoriza integrar y distribuir en TestFlight tras QA. App Store sujeto a acceso y derechos.

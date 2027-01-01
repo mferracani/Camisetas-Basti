@@ -224,13 +224,12 @@ extension LiveMatch {
         guard remaining > 6 else { return }
         let draw = cardRandom.fraction()
         let card: LiveCard
-        if reckless && draw < 0.06 {
+        if reckless && draw < 0.01 {
             card = .red
-        } else if draw < (reckless ? 0.50 : 0.25) {
+        } else if draw < (reckless ? 0.21 : 0.10) {
             card = player.sanction == .yellow ? .secondYellow : .yellow
         } else { return }
-        players[slot].sanction = card
-        cardNotice = CardNotice(slot: slot, card: card)
+        record(card, forSlot: slot)
     }
 
     private func hasKeeperProtection(_ player: LivePlayer) -> Bool {

@@ -423,3 +423,6 @@ Reporte: `.project/match-running-fluidity-2026-09-07.md`. Resultado verificable:
 - ✅ Espacio y componentes. Grupos de 8 y 16, margen de 24 a escala del partido. Se reutilizan camiseta, dorsal y tinta. Sin botones adicionales.
 - ✅ Estados y movimiento. La señal aparece en 160 ms o sin animación con Reducir movimiento. Dura 1,65 s o 2,2 s para la doble y deja paso a la reposición.
 - ✅ Accesibilidad. Símbolos distintos además del color y etiqueta con equipo, número y sanción. N/A formularios, listas, carga y nuevos objetivos táctiles.
+
+## Cambios · 25
+✅ 52 LiveMatchTests y 4 XCUITests en iPad A16, sin fallos. Partido rápido → Ambos → Jugar, dos cambios y cancelar, amarilla y tiro libre, gol de cada lado, pausa previa del banco de torneos. 10.000 contactos, 400 partidos y 1.450 recorridos por versión en la comparación de tiros. [Resultados, capturas antes y después y checklist](cambios-25.md). Sin dispositivo físico. Aviso de Xcode sobre futura obsolescencia de UIRequiresFullScreen.

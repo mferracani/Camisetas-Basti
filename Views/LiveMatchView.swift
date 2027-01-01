@@ -2,7 +2,14 @@ import SwiftUI
 
 struct LiveMatchView: View {
     let home, away: Team
-    let kits: (MatchKitStyle, MatchKitStyle)
+    @State private var kits: (MatchKitStyle, MatchKitStyle)
+    @State private var benchOpen = false
+    @State private var swap: Swap?
+    private struct Swap: Identifiable {
+        let id = UUID()
+        let side: MatchSide
+        let outgoing, incoming: Int
+    }
     let friendly: Bool
     let exit, replay: () -> Void
     let finish: (MatchReport) -> Void
@@ -20,7 +27,7 @@ struct LiveMatchView: View {
         self.exit = exit
         self.replay = replay
         self.finish = finish
-        kits = MatchKitStyle.pair(home: home, away: away)
+        _kits = State(initialValue: MatchKitStyle.pair(home: home, away: away))
         var seed = UInt64.random(in: 1 ... UInt64.max)
         #if DEBUG
         // UI tests can shorten regulation. Scoring and resolution always go through the live engine.
@@ -44,7 +51,13 @@ struct LiveMatchView: View {
             ZStack {
                 LivePlayfield(frames: session.frames, session: session, kits: kits, scale: scale)
                     .accessibilityHidden(session.paused || game.phase == .final)
-                if session.paused {
+                if benchOpen {
+                    Color.black.opacity(0.76)
+                    MatchBench(home: home, away: away, changes: game.changes, time: game.elapsed,
+                               close: closeBench, confirm: replace, side: game.human,
+                               live: game, speaks: session.sound)
+                        .accessibilityAddTraits(.isModal)
+                } else if session.paused {
                     pauseMenu
                 } else if let report = MatchReport(game: game, home: home, away: away) {
                     result(report, scale: scale)
@@ -60,6 +73,15 @@ struct LiveMatchView: View {
                                 LiveControls(session: session, scale: scale)
                             }
                         }
+                    }
+                    if let swap, game.inPlay {
+                        swapSignal(swap)
+                            .offset(y: -geo.size.height * 0.32)
+                            .allowsHitTesting(false)
+                            .task(id: swap.id) {
+                                try? await Task.sleep(nanoseconds: 1_450_000_000)
+                                if !Task.isCancelled && self.swap?.id == swap.id { self.swap = nil }
+                            }
                     }
                     if let notice = game.cardNotice {
                         let player = game.players[notice.slot]
@@ -81,15 +103,14 @@ struct LiveMatchView: View {
         .onAppear { session.start() }
         .onDisappear { session.stop() }
         .onChange(of: phase) { value in
-            if value != .active { session.pause() }
+            if value != .active { benchOpen = false; swap = nil; session.pause() }
         }
     }
 
     private func header(_ scale: CGFloat) -> some View {
         HStack(spacing: 14) {
             HStack(spacing: 10 * scale) {
-                FootballBadge(crest: home.crest, size: 36 * scale)
-                abbreviation(.home, scale)
+                teamScore(.home, scale)
                 HStack(spacing: 9 * scale) {
                     Text("\(game.homeGoals)")
                     Text("–").opacity(0.55)
@@ -98,18 +119,17 @@ struct LiveMatchView: View {
                 .font(Stadium.type(29 * scale)).monospacedDigit()
                 .padding(.horizontal, 15 * scale).frame(height: 48 * scale)
                 .foregroundStyle(Stadium.ink).background(.white, in: RoundedRectangle(cornerRadius: 10))
-                abbreviation(.away, scale)
-                FootballBadge(crest: away.crest, size: 36 * scale)
+                teamScore(.away, scale)
                 Rectangle().fill(.white.opacity(0.28)).frame(width: 1, height: 30 * scale)
                 Text("\(game.minute)′").font(Stadium.type(22 * scale)).monospacedDigit()
                     .frame(minWidth: 46 * scale)
             }
-            .padding(.horizontal, 13).frame(height: 62 * scale)
+            .padding(.horizontal, 13).frame(height: max(60, 76 * scale))
             .background(Stadium.ink.opacity(0.94), in: RoundedRectangle(cornerRadius: 17))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(home.name) \(game.homeGoals), \(away.name) \(game.awayGoals)")
             .accessibilityValue(game.bothTeams ? "Minuto \(game.minute), \(team(game.human).short)" : "Minuto \(game.minute)")
-            .accessibilityHint("Controlás a \(team(game.human).name)")
+            .accessibilityHint(cardSummary(.home) + ". " + cardSummary(.away) + ". Controlás a \(team(game.human).name)")
             .accessibilityIdentifier("live.score")
             Spacer(minLength: 4)
             if !game.easy && game.phase != .penalties {
@@ -122,6 +142,22 @@ struct LiveMatchView: View {
                 .padding(.horizontal, 16).frame(height: max(36, 42 * scale))
                 .background(Stadium.ink.opacity(0.75), in: Capsule())
             }
+            if game.inPlay {
+                Button {
+                    guard session.canPlay else { return }
+                    swap = nil
+                    session.pause()
+                    benchOpen = true
+                } label: {
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.system(size: 25, weight: .black))
+                        .frame(width: max(56, 62 * scale), height: max(56, 62 * scale))
+                        .foregroundStyle(Stadium.lime)
+                        .background(Stadium.ink.opacity(0.94), in: Circle())
+                        .overlay(Circle().stroke(.white.opacity(0.45), lineWidth: 1.5))
+                }
+                .buttonStyle(.plain).accessibilityLabel("Cambiar jugadores").accessibilityIdentifier("live.bench")
+            }
             Button { session.pause() } label: {
                 Image(systemName: "pause.fill")
                     .font(.system(size: 23, weight: .black))
@@ -133,6 +169,73 @@ struct LiveMatchView: View {
             .buttonStyle(.plain).accessibilityLabel("Pausar partido").accessibilityIdentifier("live.pause")
         }
         .padding(.horizontal, 22 * scale).padding(.top, 18 * scale)
+    }
+
+    private func closeBench() {
+        benchOpen = false
+        if phase == .active { session.resume() }
+    }
+
+    private func replace(_ side: MatchSide, _ role: Int, _ reserve: Int) {
+        let old = (side == .home ? kits.0 : kits.1).number(for: role)
+        guard session.substitute(team(side), side: side, role: role, reserve: reserve) else { return }
+        kits = MatchKitStyle.pair(home: home, away: away, changes: game.changes, at: game.elapsed)
+        let new = (side == .home ? kits.0 : kits.1).number(for: role)
+        closeBench()
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+            swap = Swap(side: side, outgoing: old, incoming: new)
+        }
+    }
+
+    private func swapSignal(_ change: Swap) -> some View {
+        HStack(spacing: 16) {
+            FootballBadge(crest: team(change.side).crest, size: 36)
+            Label(String(change.outgoing), systemImage: "arrow.down").foregroundStyle(.yellow)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            Label(String(change.incoming), systemImage: "arrow.up").foregroundStyle(Stadium.lime)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        .font(Stadium.type(26)).padding(12)
+        .background(Stadium.ink.opacity(0.95), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(team(change.side).name), sale \(change.outgoing), entra \(change.incoming)")
+        .accessibilityIdentifier("live.swap")
+    }
+
+    private func cardSummary(_ side: MatchSide) -> String {
+        let counts = game.totals(side)
+        return "\(team(side).short) \(counts.yellow) amarillas, \(counts.red) expulsados"
+    }
+
+    private func teamScore(_ side: MatchSide, _ scale: CGFloat) -> some View {
+        let counts = game.totals(side)
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                if side == .home { FootballBadge(crest: home.crest, size: 32 * scale) }
+                abbreviation(side, scale)
+                if side == .away { FootballBadge(crest: away.crest, size: 32 * scale) }
+            }
+            HStack(spacing: 12) {
+                count(counts.yellow, red: false, scale: scale)
+                count(counts.red, red: true, scale: scale)
+            }
+        }
+    }
+
+    private func count(_ value: Int, red: Bool, scale: CGFloat) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(red ? Color(red: 1, green: 0.3, blue: 0.32) : Color.yellow)
+                .frame(width: 12, height: 16)
+                .overlay {
+                    if red { Image(systemName: "xmark").font(Stadium.type(11)).foregroundStyle(Stadium.ink) }
+                }
+            Text(String(value)).font(Stadium.type(max(15, 18 * scale))).monospacedDigit()
+                .frame(width: red ? 14 : 26)
+                .id(value)
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: value)
     }
 
     private func abbreviation(_ side: MatchSide, _ scale: CGFloat) -> some View {

@@ -75,6 +75,15 @@ final class LiveSession: ObservableObject {
         objectWillChange.send()
     }
 
+    func substitute(_ team: Team, side: MatchSide, role: Int, reserve: Int) -> Bool {
+        guard paused, let roster = MatchRoster.squads[team.id],
+              game.substitute(roster, side: side, role: role, reserve: reserve) else { return false }
+        clear()
+        frames.tick += 1
+        objectWillChange.send()
+        return true
+    }
+
     func resume() {
         guard paused else { return }
         paused = false

@@ -511,3 +511,12 @@ Pedido explícito de Mati después de ver la iteración: carreras demasiado ráp
 4. Una pieza nueva de arbitraje con símbolos de alerta, dos amarillas y flecha a la roja, o salida directa. No existe esa señal en el catálogo.
 5. Espacios internos de 8 y 16 pt, margen de 24. Contraste de símbolo y color, etiqueta de accesibilidad y sin gestos.
 6. Falta simple conserva el rayo. Tarjeta, pausa, reanudación y movimiento reducido sin sonidos nuevos. La expulsión quita al jugador de campo y radar.
+
+## Cambios · plan de jerarquía
+1. Basti mira la pelota primero. Debajo de cada escudo y abreviatura, dos contadores fijos con miniaturas de tarjeta. La roja cuenta personas expulsadas.
+2. Dos flechas junto a pausa abren el banco y detienen el reloj. Se mantienen las acciones inferiores.
+3. Reusar MatchBench, FootballBadge, MatchReader, MatchKitStyle y Stadium. Equipo activo por posesión al abrir, elección explícita en Ambos.
+4. Equipo y cancelar arriba, salen a izquierda y entran a derecha, confirmar abajo. Dorsal grande, nombre en mayúsculas, icono de selección y voz.
+5. Separar iconos 4, filas 8, grupos 16 y secciones 24. Tipos Stadium para contadores, nombres y números.
+6. Nuevos contadores y aviso de entrada y salida porque el marcador previo no muestra ese historial. Animación breve sin bloquear y alternativa estática.
+7. Sin selección, pareja válida, expulsado, banco agotado, cancelar, confirmar y reanudar sin perder la pelota.

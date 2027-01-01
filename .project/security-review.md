@@ -330,3 +330,6 @@ Revisión del cambio desde 513bda1. No se agregaron permisos, servicios, paquete
 
 ## Tarjetas · candidata 24
 ✅ Revisión del cambio desde 00d0a9a. La sanción vive en el jugador del partido actual y se limpia en la revancha. La selección aleatoria tiene semilla propia y solo afecta el juego. No se incorporan permisos, red, persistencia, analítica, SDK ni datos del niño. Capturas de equipos del juego sin información personal. La señal no recibe toques.
+
+## Cambios · 25
+✅ Historial de tarjetas y cambios solo en memoria de cada partido. La voz usa el lector del banco existente y respeta el silencio en vivo. Sin permisos, dependencias, telemetría, cuentas ni red nuevos. Validación de rol, lado, disponibilidad, expulsión y límite de cambios antes de modificar. El registro parcial de escudos sigue sin acreditar derechos para la publicación pública.
